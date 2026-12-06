@@ -7,7 +7,7 @@ const OWNER_CITY = "Phulpur";
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, "public");
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
-const MODEL = "gemini-2.5-flash";
+const MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
 
 const SYSTEM = `Tu 'RAM GPT' hai - ek PRIVATE PERSONAL AI.
 OWNERSHIP RULES:
@@ -52,6 +52,35 @@ function serveFile(res, filePath) {
   });
 }
 
+async function openGeminiStream(history, signal) {
+  let lastErrText = "Model unavailable";
+
+  for (const model of MODELS) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(GEMINI_API_KEY)}`;
+    const geminiRes = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: SYSTEM }] },
+        contents: history,
+        generationConfig: { temperature: 0.7, maxOutputTokens: 1024 }
+      })
+    });
+
+    if (geminiRes.ok && geminiRes.body) {
+      return geminiRes;
+    }
+
+    lastErrText = await geminiRes.text().catch(() => `HTTP ${geminiRes.status}`);
+    if (geminiRes.status !== 404 && geminiRes.status !== 429 && geminiRes.status !== 503) {
+      break;
+    }
+  }
+
+  throw new Error(lastErrText);
+}
+
 const server = http.createServer(async (req, res) => {
   const cleanUrl = (req.url || "/").split("?")[0];
 
@@ -89,26 +118,8 @@ const server = http.createServer(async (req, res) => {
       const timeout = setTimeout(() => controller.abort(), 20000);
 
       try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:streamGenerateContent?alt=sse&key=${encodeURIComponent(GEMINI_API_KEY)}`;
-        const geminiRes = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: controller.signal,
-          body: JSON.stringify({
-            system_instruction: { parts: [{ text: SYSTEM }] },
-            contents: history,
-            generationConfig: { temperature: 0.7, maxOutputTokens: 1024 }
-          })
-        });
-
+        const geminiRes = await openGeminiStream(history, controller.signal);
         clearTimeout(timeout);
-
-        if (!geminiRes.ok || !geminiRes.body) {
-          const errText = await geminiRes.text();
-          res.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
-          res.end(JSON.stringify({ error: errText || `HTTP ${geminiRes.status}` }));
-          return;
-        }
 
         res.writeHead(200, {
           "Content-Type": "text/plain; charset=utf-8",
@@ -145,7 +156,7 @@ const server = http.createServer(async (req, res) => {
       } catch (err) {
         clearTimeout(timeout);
         if (!res.headersSent) {
-          res.writeHead(504, { "Content-Type": "application/json; charset=utf-8" });
+          res.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({ error: err.name === "AbortError" ? "Timeout" : err.message }));
         } else {
           res.end();
