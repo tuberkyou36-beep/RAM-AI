@@ -7,7 +7,7 @@ const OWNER_CITY = "Phulpur";
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, "public");
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
-const MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"];
+const MODELS = ["gemini-2.5-flash", "gemini-3.8-flash"];
 
 const SYSTEM = `Tu 'RAM GPT' hai - ek PRIVATE PERSONAL AI.
 
