@@ -9,8 +9,8 @@
   "theme_color": "#00d4aa",
   "author": "RAM",
   "private": true,
-  "main": "start.js",
+  "main": "server.js",
   "scripts": {
-    "start": "node start.js"
+    "start": "node server.js"
   }
 }
