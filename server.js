@@ -43,7 +43,7 @@ function toggleSettings() {
 }
 function saveKey() {
   apiKey = document.getElementById("apiKeyInput").value.trim();
-  localStorage.setItem("ramgpt_key", apiKey);
+  
   addMsg("bot", apiKey ? "✅ Key save ho gayi!" : "⚠️ Key khali hai!");
 }
 
