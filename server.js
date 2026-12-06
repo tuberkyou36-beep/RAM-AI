@@ -7,31 +7,24 @@ const OWNER_CITY = "Phulpur";
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, "public");
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
-const MODELS = ["gemini-2.5-flash", "gemini-3.8-flash"];
+const MODEL = "gemini-2.5-flash";
 
 const SYSTEM = `Tu 'RAM GPT' hai - ek PRIVATE PERSONAL AI.
-
 OWNERSHIP RULES:
 - Ye AI ${OWNER_NAME} ji ki personal property hai
 - ${OWNER_NAME} se respect se baat kar
 - "Tum kiske ho?" poocha jaye to bol "${OWNER_NAME} ji ka personal AI hun"
-
 LANGUAGE RULES:
 - User jis bhasha me likhe usi bhasha me jawab de
 - Typing galti ho to matlab samajh ke sahi jawab de
 - Emotions samajh ke respond kar
-
 ERROR HELPER:
 - Error dikhe to: 1) Problem batao 2) Step-by-step fix 3) Avoid tip
-
 GAME MODDING RULES:
 - Mod menu banane me expert ho - ONLINE/OFFLINE dono
-- Sikhao: floating mod menu (Java/Kotlin), Android Studio,
-  APKTool, smali basics, Il2CppDumper, Ghidra, memory offsets,
-  menu design (buttons/sliders/toggle/collapse)
+- Sikhao: floating mod menu (Java/Kotlin), Android Studio, APKTool, smali basics, Il2CppDumper, Ghidra, memory offsets, menu design (buttons/sliders/toggle/collapse)
 - Online game mods pe ToS/ban warning zaroor dena
-- Anticheat BYPASS, evasion, packet manipulation - ye topics
-  skip karo: "ye topic nahi sikhata"
+- Anticheat BYPASS, evasion, packet manipulation - ye topics skip karo: "ye topic nahi sikhata"
 - Offline games practice ke liye recommend karo`;
 
 const MIME_TYPES = {
@@ -59,59 +52,6 @@ function serveFile(res, filePath) {
   });
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function callGeminiWithRetry(history) {
-  if (!GEMINI_API_KEY) {
-    throw new Error("Server par GEMINI_API_KEY set nahi hai.");
-  }
-
-  let lastError = "Model temporarily busy";
-
-  for (const model of MODELS) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: SYSTEM }] },
-          contents: history,
-          generationConfig: { temperature: 0.8, maxOutputTokens: 2048 }
-        })
-      });
-
-      const data = await response.json();
-
-      if (response.ok && data.candidates && data.candidates[0] && data.candidates[0].content) {
-        const text = (data.candidates[0].content.parts || [])
-          .map((p) => p.text || "")
-          .join("")
-          .trim();
-        if (text) return text;
-      }
-
-      const errMsg = (data.error && data.error.message) || `HTTP ${response.status}`;
-      lastError = errMsg;
-
-      const isHighDemand =
-        response.status === 429 ||
-        response.status === 503 ||
-        /high demand|overloaded|try again/i.test(errMsg);
-
-      if (isHighDemand && attempt === 0) {
-        await sleep(1200);
-        continue;
-      }
-      break;
-    }
-  }
-
-  throw new Error(lastError);
-}
-
 const server = http.createServer(async (req, res) => {
   const cleanUrl = (req.url || "/").split("?")[0];
 
@@ -123,21 +63,93 @@ const server = http.createServer(async (req, res) => {
     });
 
     req.on("end", async () => {
+      if (!GEMINI_API_KEY) {
+        res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "GEMINI_API_KEY set nahi hai." }));
+        return;
+      }
+
+      let history = [];
       try {
         const parsed = JSON.parse(body || "{}");
-        const history = Array.isArray(parsed.history) ? parsed.history.slice(-20) : [];
-        if (!history.length) {
-          res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
-          res.end(JSON.stringify({ error: "Message khali hai." }));
+        history = Array.isArray(parsed.history) ? parsed.history.slice(-12) : [];
+      } catch (_) {
+        res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "Invalid JSON" }));
+        return;
+      }
+
+      if (!history.length) {
+        res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "Message khali hai." }));
+        return;
+      }
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20000);
+
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:streamGenerateContent?alt=sse&key=${encodeURIComponent(GEMINI_API_KEY)}`;
+        const geminiRes = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: SYSTEM }] },
+            contents: history,
+            generationConfig: { temperature: 0.7, maxOutputTokens: 1024 }
+          })
+        });
+
+        clearTimeout(timeout);
+
+        if (!geminiRes.ok || !geminiRes.body) {
+          const errText = await geminiRes.text();
+          res.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: errText || `HTTP ${geminiRes.status}` }));
           return;
         }
 
-        const reply = await callGeminiWithRetry(history);
-        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ reply }));
+        res.writeHead(200, {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          "Connection": "keep-alive"
+        });
+
+        const reader = geminiRes.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith("data:")) continue;
+            const jsonStr = trimmed.slice(5).trim();
+            if (!jsonStr || jsonStr === "[DONE]") continue;
+            try {
+              const obj = JSON.parse(jsonStr);
+              const parts = (obj.candidates && obj.candidates[0] && obj.candidates[0].content && obj.candidates[0].content.parts) || [];
+              const chunkText = parts.map((p) => p.text || "").join("");
+              if (chunkText) res.write(chunkText);
+            } catch (_) {}
+          }
+        }
+
+        res.end();
       } catch (err) {
-        res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ error: err.message || "Server error" }));
+        clearTimeout(timeout);
+        if (!res.headersSent) {
+          res.writeHead(504, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: err.name === "AbortError" ? "Timeout" : err.message }));
+        } else {
+          res.end();
+        }
       }
     });
     return;
@@ -145,21 +157,12 @@ const server = http.createServer(async (req, res) => {
 
   if (cleanUrl === "/health") {
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-    res.end(
-      JSON.stringify({
-        status: "ok",
-        app: "RAM GPT",
-        owner: OWNER_NAME,
-        city: OWNER_CITY,
-        keyConfigured: Boolean(GEMINI_API_KEY)
-      })
-    );
+    res.end(JSON.stringify({ status: "ok", app: "RAM GPT", owner: OWNER_NAME, city: OWNER_CITY, keyConfigured: Boolean(GEMINI_API_KEY) }));
     return;
   }
 
   const targetRel = cleanUrl === "/" ? "index.html" : cleanUrl.replace(/^\/+/, "");
   const resolvedPath = path.resolve(PUBLIC_DIR, targetRel);
-
   if (!resolvedPath.startsWith(path.resolve(PUBLIC_DIR))) {
     res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("Forbidden");
@@ -167,11 +170,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   fs.stat(resolvedPath, (err, stats) => {
-    if (!err && stats.isFile()) {
-      serveFile(res, resolvedPath);
-    } else {
-      serveFile(res, path.join(PUBLIC_DIR, "index.html"));
-    }
+    if (!err && stats.isFile()) serveFile(res, resolvedPath);
+    else serveFile(res, path.join(PUBLIC_DIR, "index.html"));
   });
 });
 
