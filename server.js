@@ -1,14 +1,11 @@
 // ==================================================
-//   RAM GPT - WEB APP LOGIC (NODE + EXPRESS SERVER)
+//   RAM GPT - WEB APP LOGIC (NODE BUILT-IN SERVER)
 //   Owner: RAM | Phulpur | Google Gemini API
 // ==================================================
 
-const express = require("express");
+const http = require("http");
+const fs = require("fs");
 const path = require("path");
-
-const app = express();
-app.use(express.json({ limit: "10mb" }));
-app.use(express.static(path.join(__dirname, "public")));
 
 const OWNER_NAME = "RAM";
 const OWNER_CITY = "Phulpur";
@@ -49,68 +46,44 @@ function getSessionHistory(sessionId = "default") {
   return sessions.get(sessionId);
 }
 
-// Backend Chat API endpoint (keeps GEMINI_API_KEY safe on server or accepts session key)
-app.post("/api/chat", async (req, res) => {
-  try {
-    const { message, sessionId = "default", apiKey: clientKey } = req.body || {};
-    const text = typeof message === "string" ? message.trim() : "";
-    if (!text) {
-      return res.status(400).json({ error: "Message khali nahi hona chahiye." });
-    }
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon"
+};
 
-    const activeKey = (typeof clientKey === "string" && clientKey.trim()) || serverApiKey;
-    if (!activeKey) {
-      return res.status(400).json({
-        error: "GEMINI_API_KEY set nahi hai. Render Environment mein GEMINI_API_KEY daalein ya Settings mein key set karein."
-      });
-    }
+function sendJson(res, statusCode, payload) {
+  res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(payload));
+}
 
-    const history = getSessionHistory(sessionId);
-    history.push({ role: "user", parts: [{ text }] });
-
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(activeKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: SYSTEM }] },
-          contents: history,
-          generationConfig: { temperature: 0.8, maxOutputTokens: 2048 }
-        })
+function readRequestBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > 10 * 1024 * 1024) {
+        reject(new Error("Request body too large"));
+        req.destroy();
+        return;
       }
-    );
+      raw += chunk.toString("utf8");
+    });
+    req.on("end", () => resolve(raw));
+    req.on("error", reject);
+  });
+}
 
-    const data = await response.json();
-    if (!response.ok || data.error) {
-      history.pop();
-      return res.status(response.status || 500).json({
-        error: (data.error && data.error.message) || "Gemini API request fail ho gayi."
-      });
-    }
-
-    const reply =
-      (data.candidates &&
-        data.candidates[0] &&
-        data.candidates[0].content &&
-        data.candidates[0].content.parts &&
-        data.candidates[0].content.parts[0] &&
-        data.candidates[0].content.parts[0].text) ||
-      "⚠️ Kuch galat hua...";
-
-    history.push({ role: "model", parts: [{ text: reply }] });
-    return res.json({ reply, owner: OWNER_NAME, city: OWNER_CITY });
-  } catch (err) {
-    return res.status(500).json({ error: "Network/Server error: " + err.message });
-  }
-});
-
-// Fallback UI page if public/index.html is not present
-app.get("/", (req, res) => {
-  const publicIndex = path.join(__dirname, "public", "index.html");
-  res.sendFile(publicIndex, (err) => {
-    if (!err) return;
-    res.type("html").send(`<!DOCTYPE html>
+function serveFallbackHtml(res) {
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+  res.end(`<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -232,10 +205,28 @@ Shuru karein! 💬\`);
   </script>
 </body>
 </html>`);
-  });
-});
+}
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`RAM GPT server running on port ${PORT}`);
-});
+function serveStaticFile(filePath, res) {
+  const ext = path.extname(filePath).toLowerCase();
+  const contentType = MIME_TYPES[ext] || "application/octet-stream";
+  fs.readFile(filePath, (err, content) => {
+    if (err) {
+      return false;
+    }
+    res.writeHead(200, { "Content-Type": contentType });
+    res.end(content);
+    return true;
+  });
+  return true;
+}
+
+const server = http.createServer(async (req, res) => {
+  const urlPath = (req.url || "/").split("?")[0];
+
+  if (req.method === "POST" && urlPath === "/api/chat") {
+    try {
+      const raw = await readRequestBody(req);
+      const parsed = raw ? JSON.parse(raw) : {};
+      const { message, sessionId = "default", apiKey: clientKey } = parsed || {};
+      const text = typeof message
