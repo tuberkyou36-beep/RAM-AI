@@ -1,0 +1,11 @@
+{
+  "name": "RAM GPT - Personal AI",
+  "short_name": "RAM GPT",
+  "description": "RAM ka personal AI - made in Phulpur",
+  "version": "1.0.0",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#1a1a2e",
+  "theme_color": "#00d4aa",
+  "author": "RAM"
+}
