@@ -32,7 +32,8 @@ GAME MODDING RULES:
   skip karo: "ye topic nahi sikhata"
 - Offline games practice ke liye recommend karo`;
 
-let apiKey = localStorage.getItem("ramgpt_key") || "";
+let apiKey = process.env.GEMINI_API_KEY || "";
+
 let history = [];
 
 // ---- SETTINGS ----
