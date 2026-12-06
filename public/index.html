@@ -3,84 +3,688 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#00d4aa">
-<title>RAM GPT 🚀</title>
+<meta name="theme-color" content="#00f5d4">
+<title>RAM GPT • Ultra AI</title>
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="styles.css">
 <style>
-  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; flex-direction: column; }
-  .header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: #111827; border-bottom: 1px solid #1f2937; }
-  .header h1 { margin: 0; font-size: 18px; }
-  .header span { font-size: 12px; color: #94a3b8; }
-  .header-actions { display: flex; gap: 8px; }
-  .header-actions button, .input-bar button, #runBtn, #downloadImg, #snapshotBtn, #recordBtn { background: #00d4aa; color: #062822; border: none; border-radius: 8px; padding: 8px 12px; font-weight: 600; cursor: pointer; }
-  .tab-bar { display: flex; gap: 6px; padding: 8px 12px; background: #1e293b; overflow-x: auto; }
-  .tab { background: #0f172a; color: #cbd5e1; border: 1px solid #334155; border-radius: 8px; padding: 6px 10px; cursor: pointer; white-space: nowrap; }
-  .tab.active { background: #00d4aa; color: #062822; border-color: #00d4aa; font-weight: 700; }
-  .main-content { flex: 1; padding: 14px; max-width: 900px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+  :root {
+    --bg-main: #060913;
+    --bg-panel: rgba(15, 23, 42, 0.88);
+    --bg-card: rgba(20, 30, 56, 0.78);
+    --border-glow: rgba(0, 245, 212, 0.35);
+    --neon-cyan: #00f5d4;
+    --neon-blue: #3b82f6;
+    --neon-purple: #a855f7;
+    --text-main: #f8fafc;
+    --text-muted: #94a3b8;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    background:
+      radial-gradient(circle at 12% 10%, rgba(0, 245, 212, 0.14), transparent 36%),
+      radial-gradient(circle at 88% 18%, rgba(168, 85, 247, 0.16), transparent 40%),
+      radial-gradient(circle at 50% 95%, rgba(59, 130, 246, 0.14), transparent 45%),
+      var(--bg-main);
+    color: var(--text-main);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ---- PREMIUM HEADER ---- */
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    background: rgba(9, 14, 28, 0.85);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border-glow);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+    position: sticky;
+    top: 0;
+    z-index: 35;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+
+  .logo-badge {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(0, 245, 212, 0.2), rgba(168, 85, 247, 0.25));
+    border: 1px solid rgba(0, 245, 212, 0.55);
+    box-shadow: 0 0 18px rgba(0, 245, 212, 0.28), inset 0 0 10px rgba(168, 85, 247, 0.25);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+
+  .brand h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    background: linear-gradient(90deg, #ffffff 0%, #00f5d4 55%, #c084fc 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .brand span {
+    display: block;
+    font-size: 11px;
+    color: var(--text-muted);
+    letter-spacing: 0.3px;
+  }
+
+  .header-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: linear-gradient(135deg, #00f5d4, #22d3ee);
+    color: #041b18;
+    border: none;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+    box-shadow: 0 0 16px rgba(0, 245, 212, 0.28);
+    transition: transform 0.15s ease, box-shadow 0.2s ease;
+  }
+
+  .icon-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 0 22px rgba(0, 245, 212, 0.45);
+  }
+
+  .icon-btn:active {
+    transform: scale(0.97);
+  }
+
+  .menu-btn {
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    background: rgba(30, 41, 59, 0.85);
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    box-shadow: none;
+  }
+
+  .menu-btn:hover {
+    border-color: var(--neon-cyan);
+    box-shadow: 0 0 14px rgba(0, 245, 212, 0.22);
+  }
+
+  /* ---- 3-DOT HISTORY DROPDOWN ---- */
+  .history-dropdown {
+    position: absolute;
+    right: 14px;
+    top: 62px;
+    width: 268px;
+    max-height: 300px;
+    overflow-y: auto;
+    background: rgba(11, 17, 34, 0.96);
+    backdrop-filter: blur(16px);
+    border: 1px solid var(--border-glow);
+    border-radius: 14px;
+    padding: 8px;
+    z-index: 45;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), 0 0 20px rgba(0, 245, 212, 0.14);
+  }
+
+  .history-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--neon-cyan);
+    padding: 4px 8px 8px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    margin-bottom: 4px;
+    font-weight: 700;
+  }
+
+  .history-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 13px;
+    color: #e2e8f0;
+    transition: background 0.15s ease;
+  }
+
+  .history-item:hover, .history-item.active {
+    background: rgba(0, 245, 212, 0.12);
+    color: var(--neon-cyan);
+    font-weight: 600;
+  }
+
+  /* ---- FLOATING VOICE POPUP ---- */
+  .voice-popup {
+    position: fixed;
+    top: 72px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(93%, 460px);
+    background: rgba(10, 16, 32, 0.95);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(0, 245, 212, 0.6);
+    border-radius: 14px;
+    padding: 10px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    z-index: 55;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 0 24px rgba(0, 245, 212, 0.25);
+  }
+
+  .voice-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: #f8fafc;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pulse-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--neon-cyan);
+    box-shadow: 0 0 10px var(--neon-cyan);
+    flex-shrink: 0;
+  }
+
+  .voice-controls {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .mini-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: linear-gradient(135deg, #00f5d4, #3b82f6);
+    color: #05161a;
+    border: none;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .close-mini {
+    background: rgba(239, 68, 68, 0.18);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.4);
+  }
+
+  /* ---- TABS ---- */
+  .tab-bar {
+    display: flex;
+    gap: 8px;
+    padding: 10px 14px;
+    background: rgba(13, 20, 38, 0.85);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+    overflow-x: auto;
+  }
+
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(20, 30, 56, 0.8);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 10px;
+    padding: 7px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+  }
+
+  .tab.active {
+    background: linear-gradient(135deg, #00f5d4, #22d3ee);
+    color: #041b18;
+    border-color: transparent;
+    font-weight: 700;
+    box-shadow: 0 0 16px rgba(0, 245, 212, 0.3);
+  }
+
+  /* ---- MAIN & CHAT ---- */
+  .main-content {
+    flex: 1;
+    padding: 16px;
+    max-width: 920px;
+    width: 100%;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+
   .page { display: none; }
-  .page.active { display: block; }
-  #chatBox { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; padding: 8px 0; }
-  .msg { padding: 10px 14px; border-radius: 12px; max-width: 85%; white-space: pre-wrap; line-height: 1.45; }
-  .msg.user { background: #2563eb; color: #fff; align-self: flex-end; }
-  .msg.bot { background: #1e293b; color: #f1f5f9; align-self: flex-start; border: 1px solid #334155; }
-  .typing { font-size: 13px; color: #34d399; margin: 6px 0; }
-  .input-bar { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
-  .input-bar textarea { flex: 1; background: #1e293b; color: #fff; border: 1px solid #334155; border-radius: 10px; padding: 10px; resize: none; font-family: inherit; }
-  .tool-page { display: none; flex-direction: column; gap: 10px; }
+  .page.active { display: flex; flex-direction: column; flex: 1; }
+
+  .hero-card {
+    background: linear-gradient(135deg, rgba(0, 245, 212, 0.1), rgba(168, 85, 247, 0.12));
+    border: 1px solid var(--border-glow);
+    border-radius: 16px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    box-shadow: inset 0 0 24px rgba(0, 245, 212, 0.06);
+  }
+
+  .hero-card h2 {
+    margin: 0 0 4px;
+    font-size: 16px;
+    color: #ffffff;
+  }
+
+  .hero-card p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  #chatBox {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: 58vh;
+    overflow-y: auto;
+    padding: 6px 2px 12px;
+  }
+
+  .msg-wrap {
+    display: flex;
+    flex-direction: column;
+    max-width: 86%;
+    gap: 6px;
+  }
+
+  .msg-wrap.user { align-self: flex-end; }
+  .msg-wrap.bot { align-self: flex-start; }
+
+  .msg {
+    padding: 11px 15px;
+    border-radius: 16px;
+    white-space: pre-wrap;
+    line-height: 1.5;
+    font-size: 14px;
+  }
+
+  .msg.user {
+    background: linear-gradient(135deg, #2563eb, #7c3aed);
+    color: #ffffff;
+    border-bottom-right-radius: 4px;
+    box-shadow: 0 6px 20px rgba(59, 130, 246, 0.32);
+  }
+
+  .msg.bot {
+    background: var(--bg-card);
+    color: #f1f5f9;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-bottom-left-radius: 4px;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
+  }
+
+  .speak-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-start;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 6px 11px;
+    background: rgba(0, 245, 212, 0.1);
+    color: var(--neon-cyan);
+    border: 1px solid rgba(0, 245, 212, 0.45);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .speak-btn:hover {
+    background: rgba(0, 245, 212, 0.2);
+    box-shadow: 0 0 14px rgba(0, 245, 212, 0.28);
+  }
+
+  .typing {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    color: var(--neon-cyan);
+    margin: 6px 0;
+    font-weight: 600;
+  }
+
+  /* ---- INPUT BAR ---- */
+  .input-bar {
+    display: flex;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 10px;
+    align-items: center;
+  }
+
+  .input-bar textarea {
+    flex: 1;
+    background: rgba(15, 23, 42, 0.92);
+    color: #ffffff;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 13px;
+    padding: 11px 13px;
+    resize: none;
+    font-family: inherit;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  .input-bar textarea:focus {
+    border-color: var(--neon-cyan);
+    box-shadow: 0 0 16px rgba(0, 245, 212, 0.2);
+  }
+
+  .action-circle {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    border: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.15s ease, box-shadow 0.2s ease;
+  }
+
+  .send-btn {
+    background: linear-gradient(135deg, #00f5d4, #3b82f6);
+    color: #04181b;
+    box-shadow: 0 0 18px rgba(0, 245, 212, 0.35);
+  }
+
+  .mic-input-btn {
+    background: rgba(168, 85, 247, 0.2);
+    color: #e9d5ff;
+    border: 1px solid rgba(168, 85, 247, 0.45);
+  }
+
+  .clear-btn {
+    background: rgba(239, 68, 68, 0.16);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.38);
+  }
+
+  .action-circle:hover {
+    transform: translateY(-1px);
+  }
+
+  /* ---- TOOL PAGES ---- */
+  .tool-page {
+    display: none;
+    flex-direction: column;
+    gap: 11px;
+    background: var(--bg-panel);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 16px;
+    padding: 16px;
+  }
+
   .tool-page.active { display: flex; }
-  .code-area, .console { width: 100%; min-height: 150px; background: #020617; color: #e2e8f0; border: 1px solid #334155; border-radius: 8px; padding: 10px; box-sizing: border-box; }
-  .preview, .media-player { width: 100%; max-height: 280px; border-radius: 8px; background: #000; }
-  .edit-filters { display: flex; flex-wrap: wrap; gap: 6px; }
-  .edit-filters button.hot { outline: 2px solid #00d4aa; }
-  canvas { max-width: 100%; border-radius: 8px; }
-  footer { text-align: center; padding: 10px; font-size: 12px; color: #94a3b8; border-top: 1px solid #1f2937; }
+
+  .code-area, .console {
+    width: 100%;
+    min-height: 150px;
+    background: #030712;
+    color: #e2e8f0;
+    border: 1px solid rgba(0, 245, 212, 0.25);
+    border-radius: 10px;
+    padding: 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  .preview, .media-player {
+    width: 100%;
+    max-height: 280px;
+    border-radius: 10px;
+    background: #000;
+  }
+
+  .edit-filters { display: flex; flex-wrap: wrap; gap: 7px; }
+  .edit-filters button {
+    background: #1e293b;
+    color: #f1f5f9;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 6px 11px;
+    cursor: pointer;
+  }
+  .edit-filters button.hot {
+    background: rgba(0, 245, 212, 0.18);
+    border-color: var(--neon-cyan);
+    color: var(--neon-cyan);
+    font-weight: 700;
+  }
+
+  canvas { max-width: 100%; border-radius: 10px; }
+
+  footer {
+    text-align: center;
+    padding: 11px;
+    font-size: 12px;
+    color: var(--text-muted);
+    border-top: 1px solid rgba(148, 163, 184, 0.14);
+    background: rgba(8, 12, 24, 0.85);
+  }
+
   .hidden { display: none !important; }
 </style>
 </head>
 <body>
+
+<!-- SVG ICON SPRITE -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="ico-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+  </symbol>
+  <symbol id="ico-dots" viewBox="0 0 24 24" fill="currentColor">
+    <circle cx="12" cy="5" r="2"></circle>
+    <circle cx="12" cy="12" r="2"></circle>
+    <circle cx="12" cy="19" r="2"></circle>
+  </symbol>
+  <symbol id="ico-speaker" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+  </symbol>
+  <symbol id="ico-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="9" y="2" width="6" height="11" rx="3"></rect>
+    <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+    <line x1="12" y1="19" x2="12" y2="22"></line>
+  </symbol>
+  <symbol id="ico-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="22" y1="2" x2="11" y2="13"></line>
+    <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+  </symbol>
+  <symbol id="ico-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="3 6 5 6 21 6"></polyline>
+    <path d="M19 6l-1 14H6L5 6"></path>
+    <path d="M10 11v6M14 11v6"></path>
+  </symbol>
+  <symbol id="ico-pause" viewBox="0 0 24 24" fill="currentColor">
+    <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+    <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+  </symbol>
+  <symbol id="ico-play" viewBox="0 0 24 24" fill="currentColor">
+    <polygon points="6 4 20 12 6 20 6 4"></polygon>
+  </symbol>
+  <symbol id="ico-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+    <line x1="18" y1="6" x2="6" y2="18"></line>
+    <line x1="6" y1="6" x2="18" y2="18"></line>
+  </symbol>
+  <symbol id="ico-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+  </symbol>
+  <symbol id="ico-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="16 18 22 12 16 6"></polyline>
+    <polyline points="8 6 2 12 8 18"></polyline>
+  </symbol>
+  <symbol id="ico-photo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+    <circle cx="8.5" cy="8.5" r="1.5"></circle>
+    <polyline points="21 15 16 10 5 21"></polyline>
+  </symbol>
+  <symbol id="ico-media" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+    <polygon points="10 9 15 12 10 15 10 9"></polygon>
+  </symbol>
+  <symbol id="ico-apk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+  </symbol>
+</svg>
+
 <header class="header">
-  <div><h1>🤖 RAM GPT</h1><span id="ownerTag">Personal AI • Phulpur</span></div>
-  <div class="header-actions"><button id="toolBtn" type="button" aria-label="Tools">🧰 Tools</button></div>
+  <div class="brand">
+    <div class="logo-badge" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#00f5d4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2L4 6.5v11L12 22l8-4.5v-11L12 2z"></path>
+        <circle cx="12" cy="12" r="3" fill="#a855f7" stroke="#00f5d4"></circle>
+      </svg>
+    </div>
+    <div>
+      <h1>RAM GPT</h1>
+      <span id="ownerTag">Personal AI • Phulpur</span>
+    </div>
+  </div>
+
+  <div class="header-actions">
+    <button id="toolBtn" class="icon-btn" type="button" aria-label="Tools">
+      <svg width="16" height="16"><use href="#ico-bolt"></use></svg>
+      <span>Tools</span>
+    </button>
+    <button id="menuBtn" class="icon-btn menu-btn" type="button" aria-label="Chat history">
+      <svg width="18" height="18"><use href="#ico-dots"></use></svg>
+    </button>
+  </div>
+
+  <div id="historyMenu" class="history-dropdown hidden"></div>
 </header>
 
-<nav id="tabBar" class="tab-bar" aria-label="RAM GPT tools">
-  <button class="tab active" data-tab="chat" type="button">💬 Chat</button>
-  <button class="tab" data-tab="code" type="button">💻 Code Runner</button>
-  <button class="tab" data-tab="photo" type="button">🖼️ Photo Editor</button>
-  <button class="tab" data-tab="media" type="button">🎬 Media Lab</button>
-  <button class="tab" data-tab="apk" type="button">📦 APK Analyzer</button>
+<div id="voicePopup" class="voice-popup hidden" role="dialog" aria-live="polite">
+  <div class="voice-status">
+    <span class="pulse-dot"></span>
+    <span id="voiceStatus">Message padh raha hai...</span>
+  </div>
+  <div class="voice-controls">
+    <button id="toggleVoiceBtn" class="mini-btn" type="button">
+      <svg width="13" height="13"><use href="#ico-pause"></use></svg>
+      <span>Stop</span>
+    </button>
+    <button id="closeVoiceBtn" class="mini-btn close-mini" type="button" aria-label="Close voice popup">
+      <svg width="13" height="13"><use href="#ico-close"></use></svg>
+    </button>
+  </div>
+</div>
+
+<nav id="tabBar" class="tab-bar hidden" aria-label="RAM GPT tools">
+  <button class="tab active" data-tab="chat" type="button">
+    <svg width="15" height="15"><use href="#ico-chat"></use></svg>
+    <span>Chat</span>
+  </button>
+  <button class="tab" data-tab="code" type="button">
+    <svg width="15" height="15"><use href="#ico-code"></use></svg>
+    <span>Code Runner</span>
+  </button>
+  <button class="tab" data-tab="photo" type="button">
+    <svg width="15" height="15"><use href="#ico-photo"></use></svg>
+    <span>Photo Editor</span>
+  </button>
+  <button class="tab" data-tab="media" type="button">
+    <svg width="15" height="15"><use href="#ico-media"></use></svg>
+    <span>Media Lab</span>
+  </button>
+  <button class="tab" data-tab="apk" type="button">
+    <svg width="15" height="15"><use href="#ico-apk"></use></svg>
+    <span>APK Analyzer</span>
+  </button>
 </nav>
 
 <main class="main-content">
   <section id="page-chat" class="page active">
-    <div class="welcome"><h2>Namaste RAM ji! 🙏</h2><p>Main RAM GPT hoon. Direct message bhejiye, turant jawab milega.</p></div>
+    <div class="hero-card">
+      <h2>Namaste RAM ji!</h2>
+      <p>Instant streaming AI, voice reader popup, chat switcher aur 1-min away auto-clear active hai.</p>
+    </div>
+
     <div id="chatBox" aria-live="polite"></div>
-    <div id="typing" class="typing hidden">⏳ RAM GPT soch raha hai...</div>
+    <div id="typing" class="typing hidden">
+      <svg width="15" height="15"><use href="#ico-bolt"></use></svg>
+      <span>RAM GPT soch raha hai...</span>
+    </div>
+
     <div class="input-bar">
       <textarea id="userInput" rows="1" placeholder="Likho ya bolo... (Enter = Send)" aria-label="Message"></textarea>
-      <button id="micBtn" type="button" title="Voice input">🎙️</button>
-      <button id="sendBtn" type="button" aria-label="Send">➤</button>
-      <button id="clearBtn" type="button" title="Clear chat">🗑️</button>
+      <button id="micBtn" class="action-circle mic-input-btn" type="button" title="Voice input" aria-label="Voice input">
+        <svg width="18" height="18"><use href="#ico-mic"></use></svg>
+      </button>
+      <button id="sendBtn" class="action-circle send-btn" type="button" aria-label="Send">
+        <svg width="18" height="18"><use href="#ico-send"></use></svg>
+      </button>
+      <button id="clearBtn" class="action-circle clear-btn" type="button" title="Clear chat" aria-label="Clear chat">
+        <svg width="18" height="18"><use href="#ico-trash"></use></svg>
+      </button>
     </div>
   </section>
 
   <section id="page-code" class="page tool-page">
-    <h2>💻 Code Runner</h2>
+    <h2>Code Runner</h2>
     <label for="codeLang">Language</label>
-    <select id="codeLang"><option value="web">HTML</option><option value="js">JavaScript</option></select>
+    <select id="codeLang">
+      <option value="web">HTML</option>
+      <option value="js">JavaScript</option>
+    </select>
     <textarea id="codeArea" class="code-area" spellcheck="false" aria-label="Code editor"></textarea>
-    <button id="runBtn" type="button">▶ Run Code</button>
+    <button id="runBtn" class="icon-btn" type="button">Run Code</button>
     <iframe id="previewFrame" class="preview hidden" title="Code preview" sandbox="allow-scripts"></iframe>
     <pre id="consoleOut" class="console hidden"></pre>
   </section>
 
   <section id="page-photo" class="page tool-page">
-    <h2>🖼️ Photo Editor</h2>
+    <h2>Photo Editor</h2>
     <input type="file" id="imgUpload" accept="image/*">
     <div class="edit-filters">
       <button data-filter="none" class="hot" type="button">Original</button>
-      <button data-filter="grayscale" type="button">B&W</button>
+      <button data-filter="grayscale" type="button">B&amp;W</button>
       <button data-filter="sepia" type="button">Sepia</button>
       <button data-filter="invert" type="button">Invert</button>
       <button data-filter="vintage" type="button">Vintage</button>
@@ -90,35 +694,44 @@
     <label>Saturation <input id="satRange" type="range" min="0" max="200" value="100"></label>
     <label>Blur <input id="blurRange" type="range" min="0" max="10" value="0"></label>
     <canvas id="editCanvas"></canvas>
-    <button id="downloadImg" type="button">⬇ Download Edited Photo</button>
+    <button id="downloadImg" class="icon-btn" type="button">Download Edited Photo</button>
   </section>
 
   <section id="page-media" class="page tool-page">
-    <h2>🎬 Media Lab</h2>
+    <h2>Media Lab</h2>
     <input type="file" id="mediaUpload" accept="audio/*,video/*">
     <video id="vidPlayer" class="media-player hidden" controls playsinline></video>
     <audio id="audPlayer" class="media-player hidden" controls></audio>
-    <label>Playback speed <select id="speedSel"><option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option></select></label>
+    <label>Playback speed
+      <select id="speedSel">
+        <option value="0.5">0.5x</option>
+        <option value="0.75">0.75x</option>
+        <option value="1" selected>1x</option>
+        <option value="1.25">1.25x</option>
+        <option value="1.5">1.5x</option>
+        <option value="2">2x</option>
+      </select>
+    </label>
     <label>Volume <input id="volRange" type="range" min="0" max="100" value="100"></label>
     <div id="vidFilters" class="edit-filters">
       <button data-vf="none" type="button">Normal</button>
-      <button data-vf="grayscale(1)" type="button">B&W</button>
+      <button data-vf="grayscale(1)" type="button">B&amp;W</button>
       <button data-vf="sepia(1)" type="button">Sepia</button>
     </div>
-    <button id="snapshotBtn" type="button">📸 Video Snapshot</button>
+    <button id="snapshotBtn" class="icon-btn" type="button">Video Snapshot</button>
     <canvas id="snapCanvas" class="hidden"></canvas>
-    <button id="recordBtn" type="button">🎙️ Recording Start</button>
-    <span id="recStatus" class="hidden">🔴 Recording...</span>
+    <button id="recordBtn" class="icon-btn" type="button">Recording Start</button>
+    <span id="recStatus" class="hidden">Recording...</span>
   </section>
 
   <section id="page-apk" class="page tool-page">
-    <h2>📦 APK Analyzer</h2>
+    <h2>APK Analyzer</h2>
     <input type="file" id="apkFile" accept=".apk,.zip,application/zip,application/vnd.android.package-archive">
     <pre id="apkResult" class="console"></pre>
   </section>
 </main>
 
-<footer>Made by RAM in Phulpur ❤️ | Powered by Gemini</footer>
+<footer>Made by RAM in Phulpur • Powered by Gemini</footer>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
 <script>
 (() => {
@@ -129,52 +742,309 @@
   const typing = document.getElementById("typing");
   const toolBtn = document.getElementById("toolBtn");
   const tabBar = document.getElementById("tabBar");
+  const menuBtn = document.getElementById("menuBtn");
+  const historyMenu = document.getElementById("historyMenu");
 
-  const history = [];
+  const voicePopup = document.getElementById("voicePopup");
+  const voiceStatus = document.getElementById("voiceStatus");
+  const toggleVoiceBtn = document.getElementById("toggleVoiceBtn");
+  const closeVoiceBtn = document.getElementById("closeVoiceBtn");
+
+  let sessions = [{ id: Date.now(), title: "Current Chat", history: [] }];
+  let currentSessionId = sessions[0].id;
+  let awayTimer = null;
+  let isChatActiveTab = true;
+
+  function setToggleBtnState(playing) {
+    toggleVoiceBtn.innerHTML = playing
+      ? `<svg width="13" height="13"><use href="#ico-pause"></use></svg><span>Stop</span>`
+      : `<svg width="13" height="13"><use href="#ico-play"></use></svg><span>Play</span>`;
+  }
+
+  function getCurrentSession() {
+    return sessions.find((s) => s.id === currentSessionId) || sessions[0];
+  }
+
+  function renderHistoryMenu() {
+    historyMenu.innerHTML = `<div class="history-title">Chat History</div>`;
+    sessions.forEach((s, idx) => {
+      const item = document.createElement("div");
+      item.className = "history-item" + (s.id === currentSessionId ? " active" : "");
+      const firstUser = s.history.find((h) => h.role === "user")?.parts?.[0]?.text || "";
+      const label = s.id === currentSessionId
+        ? `Current: ${firstUser ? firstUser.slice(0, 24) : "New Chat"}`
+        : `Chat ${idx + 1}: ${firstUser ? firstUser.slice(0, 24) : "Saved Chat"}`;
+      item.textContent = label;
+      item.addEventListener("click", () => {
+        currentSessionId = s.id;
+        historyMenu.classList.add("hidden");
+        loadSessionIntoUI(s);
+      });
+      historyMenu.appendChild(item);
+    });
+  }
+
+  function loadSessionIntoUI(session) {
+    chatBox.innerHTML = "";
+    if (!session.history.length) {
+      addMsg("bot", "Namaste RAM ji! RAM GPT ready hai. Aapka message bhejiye.");
+      return;
+    }
+    session.history.forEach((m) => {
+      addMsg(m.role === "user" ? "user" : "bot", m.parts?.[0]?.text || "");
+    });
+  }
+
+  // ---- VOICE READER (RESUME FROM EXACT SEGMENT) ----
+  let speechChunks = [];
+  let speechIndex = 0;
+  let isPlayingVoice = false;
+  let activeVoiceText = "";
+
+  function splitIntoChunks(text) {
+    const clean = (text || "").replace(/\s+/g, " ").trim();
+    if (!clean) return [];
+    const parts = clean.match(/[^.!?।\n]+[.!?।\n]?/g) || [clean];
+    const chunks = [];
+    for (const part of parts) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      if (trimmed.length <= 180) {
+        chunks.push(trimmed);
+      } else {
+        for (let i = 0; i < trimmed.length; i += 180) {
+          chunks.push(trimmed.slice(i, i + 180));
+        }
+      }
+    }
+    return chunks;
+  }
+
+  function stopVoicePopup(hidePopup = false) {
+    isPlayingVoice = false;
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setToggleBtnState(false);
+    if (hidePopup) {
+      voicePopup.classList.add("hidden");
+    }
+  }
+
+  function speakFromCurrentIndex() {
+    if (!("speechSynthesis" in window)) {
+      voiceStatus.textContent = "Browser voice support nahi hai.";
+      return;
+    }
+    if (speechIndex >= speechChunks.length) {
+      voiceStatus.textContent = "Padhna poora ho gaya.";
+      setToggleBtnState(false);
+      isPlayingVoice = false;
+      return;
+    }
+
+    isPlayingVoice = true;
+    voicePopup.classList.remove("hidden");
+    setToggleBtnState(true);
+    voiceStatus.textContent = `(${speechIndex + 1}/${speechChunks.length}) ${speechChunks[speechIndex]}`;
+
+    const utter = new SpeechSynthesisUtterance(speechChunks[speechIndex]);
+    utter.lang = /[\u0900-\u097F]/.test(speechChunks[speechIndex]) ? "hi-IN" : "en-IN";
+    utter.rate = 1;
+
+    utter.onend = () => {
+      if (!isPlayingVoice) return;
+      speechIndex += 1;
+      speakFromCurrentIndex();
+    };
+
+    utter.onerror = () => {
+      if (!isPlayingVoice) return;
+      speechIndex += 1;
+      speakFromCurrentIndex();
+    };
+
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utter);
+  }
+
+  function startSpeakingMessage(fullText) {
+    const chunks = splitIntoChunks(fullText);
+    if (!chunks.length) return;
+    stopVoicePopup(false);
+    activeVoiceText = fullText;
+    speechChunks = chunks;
+    speechIndex = 0;
+    speakFromCurrentIndex();
+  }
+
+  toggleVoiceBtn.addEventListener("click", () => {
+    if (isPlayingVoice) {
+      stopVoicePopup(false);
+      voiceStatus.textContent = `Ruka hua (${Math.min(speechIndex + 1, speechChunks.length)}/${speechChunks.length})`;
+    } else {
+      if (!speechChunks.length && activeVoiceText) {
+        speechChunks = splitIntoChunks(activeVoiceText);
+        speechIndex = 0;
+      }
+      speakFromCurrentIndex();
+    }
+  });
+
+  closeVoiceBtn.addEventListener("click", () => {
+    stopVoicePopup(true);
+    speechChunks = [];
+    speechIndex = 0;
+  });
 
   function addMsg(role, text) {
+    const wrap = document.createElement("div");
+    wrap.className = "msg-wrap " + role;
+
     const div = document.createElement("div");
     div.className = "msg " + role;
     div.textContent = text;
-    chatBox.appendChild(div);
+    wrap.appendChild(div);
+
+    let speakBtn = null;
+    if (role === "bot") {
+      speakBtn = document.createElement("button");
+      speakBtn.type = "button";
+      speakBtn.className = "speak-btn";
+      speakBtn.innerHTML = `<svg width="14" height="14"><use href="#ico-speaker"></use></svg><span>Bol kar sunao</span>`;
+      speakBtn.addEventListener("click", () => {
+        startSpeakingMessage(div.textContent || "");
+      });
+      wrap.appendChild(speakBtn);
+    }
+
+    chatBox.appendChild(wrap);
     chatBox.scrollTop = chatBox.scrollHeight;
-    return div;
+    return { textEl: div, speakBtn };
   }
 
-  addMsg("bot", "Namaste RAM ji! 🙏 RAM GPT ready hai. Aapka message bhejiye.");
+  addMsg("bot", "Namaste RAM ji! RAM GPT ready hai. Aapka message bhejiye.");
+  renderHistoryMenu();
+
+  // ---- 1 MINUTE AWAY AUTO CLEAR ----
+  function clearCurrentChatNow() {
+    const session = getCurrentSession();
+    if (session.history.length > 0) {
+      const prevSnapshot = {
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        title: "Previous Chat",
+        history: [...session.history]
+      };
+      sessions.unshift(prevSnapshot);
+      sessions = sessions.slice(0, 10);
+      session.history = [];
+      loadSessionIntoUI(session);
+      renderHistoryMenu();
+    }
+  }
+
+  function scheduleAwayClear() {
+    clearTimeout(awayTimer);
+    awayTimer = setTimeout(() => {
+      clearCurrentChatNow();
+    }, 60000);
+  }
+
+  function cancelAwayClear() {
+    clearTimeout(awayTimer);
+    awayTimer = null;
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !isChatActiveTab) {
+      scheduleAwayClear();
+    } else {
+      cancelAwayClear();
+    }
+  });
+
+  window.addEventListener("blur", scheduleAwayClear);
+  window.addEventListener("focus", () => {
+    if (!document.hidden && isChatActiveTab) {
+      cancelAwayClear();
+    }
+  });
 
   async function sendChat() {
     const text = userInput.value.trim();
     if (!text) return;
 
+    const session = getCurrentSession();
     addMsg("user", text);
     userInput.value = "";
-    history.push({ role: "user", parts: [{ text }] });
+    session.history.push({ role: "user", parts: [{ text }] });
+    renderHistoryMenu();
+
+    const botUi = addMsg("bot", "...");
+    const botBubble = botUi.textEl;
     typing.classList.remove("hidden");
 
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ history })
+        body: JSON.stringify({ history: session.history })
       });
-      const data = await res.json();
-      typing.classList.add("hidden");
 
-      if (!res.ok || !data.reply) {
-        history.pop();
-        addMsg("bot", "⚠️ " + (data.error || "Jawab nahi aaya, dobara try karein."));
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        typing.classList.add("hidden");
+        session.history.pop();
+        botBubble.textContent = "Error: " + (errData.error || "Jawab nahi aaya.");
         return;
       }
 
-      history.push({ role: "model", parts: [{ text: data.reply }] });
-      addMsg("bot", data.reply);
+      if (!res.body) {
+        const fullText = await res.text();
+        typing.classList.add("hidden");
+        botBubble.textContent = fullText || "Khali jawab aaya.";
+        session.history.push({ role: "model", parts: [{ text: botBubble.textContent }] });
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let fullReply = "";
+      botBubble.textContent = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        fullReply += decoder.decode(value, { stream: true });
+        botBubble.textContent = fullReply;
+        chatBox.scrollTop = chatBox.scrollHeight;
+      }
+
+      typing.classList.add("hidden");
+      if (!fullReply.trim()) {
+        session.history.pop();
+        botBubble.textContent = "Dobara try karein.";
+        return;
+      }
+      session.history.push({ role: "model", parts: [{ text: fullReply }] });
     } catch (err) {
       typing.classList.add("hidden");
-      history.pop();
-      addMsg("bot", "⚠️ Network issue: " + err.message);
+      session.history.pop();
+      botBubble.textContent = "Network issue: " + err.message;
     }
   }
+
+  menuBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    renderHistoryMenu();
+    historyMenu.classList.toggle("hidden");
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!historyMenu.contains(e.target) && e.target !== menuBtn) {
+      historyMenu.classList.add("hidden");
+    }
+  });
 
   sendBtn.addEventListener("click", sendChat);
   userInput.addEventListener("keydown", (e) => {
@@ -183,10 +1053,13 @@
       sendChat();
     }
   });
+
   clearBtn.addEventListener("click", () => {
-    history.length = 0;
+    const session = getCurrentSession();
+    session.history = [];
     chatBox.innerHTML = "";
-    addMsg("bot", "Chat clear ho gayi RAM ji! 🙏");
+    addMsg("bot", "Chat clear ho gayi RAM ji!");
+    renderHistoryMenu();
   });
 
   toolBtn.addEventListener("click", () => {
@@ -200,6 +1073,9 @@
       tab.classList.add("active");
       const target = document.getElementById("page-" + tab.dataset.tab);
       if (target) target.classList.add("active");
+      isChatActiveTab = tab.dataset.tab === "chat";
+      if (!isChatActiveTab) scheduleAwayClear();
+      else cancelAwayClear();
     });
   });
 
