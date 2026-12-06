@@ -3,58 +3,74 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#00d4aa">
 <title>RAM GPT 🚀</title>
-<link rel="stylesheet" href="style.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
-
-<!-- 🔐 LOGIN LOCK SCREEN -->
-<div id="lockScreen">
+<!-- Original private-owner lock screen retained and repaired. -->
+<div id="lockScreen" class="lock-screen">
   <div class="lock-box">
     <h2>🔒 RAM GPT</h2>
-    <p>Private AI — sirf owner ke liye</p>
-    <input type="password" id="lockPass" placeholder="Password daalo..."
-           onkeypress="if(event.key==='Enter') tryUnlock()">
-    <button onclick="tryUnlock()">🔓 Unlock</button>
-    <div id="lockMsg"></div>
+    <p id="lockHint">Private AI — pehli baar apna local password banayein</p>
+    <input type="password" id="lockPass" placeholder="Password daalein..." autocomplete="current-password">
+    <button id="unlockBtn" type="button">🔓 Unlock / Set Password</button>
+    <div id="lockMsg" role="status"></div>
+    <small>Yeh sirf is browser ka local lock hai; sensitive data ke liye server-side authentication zaroori hai.</small>
   </div>
 </div>
-
-<!-- Main Header -->
-<div class="header">
-  <h1>🤖 RAM GPT</h1>
-  <span id="ownerTag">Personal AI • Phulpur</span>
-  <button id="settingsBtn" onclick="toggleSettings()">⚙️</button>
-</div>
-
-<!-- Settings Panel -->
-<div id="settingsPanel" class="hidden">
-  <label>🔑 Gemini API Key:</label>
-  <input type="password" id="apiKeyInput" placeholder="Paste your AI Studio key here...">
-  <button onclick="saveKey()">💾 Save</button>
-  <small>Key sirf tumhare browser me save hogi (localStorage)</small>
-</div>
-
-<!-- APK Upload -->
-<div class="upload-bar">
-  <label for="apkFile">📦 APK Analyze karo:</label>
-  <input type="file" id="apkFile" accept=".apk,.zip">
-  <div id="apkResult"></div>
-</div>
-
-<!-- Chat Area -->
-<div id="chatBox"></div>
-
-<!-- Input -->
-<div class="input-bar">
-  <input type="text" id="userInput" placeholder="Kuch bhi pucho... (kisi bhi bhasha me)"
-         onkeypress="if(event.key==='Enter') sendMessage()">
-  <button onclick="sendMessage()" id="sendBtn">➤</button>
-</div>
-
+<header class="header">
+  <div><h1>🤖 RAM GPT</h1><span id="ownerTag">Personal AI • Phulpur</span></div>
+  <div class="header-actions"><button id="toolBtn" type="button" aria-label="Tools">🧰 Tools</button><button id="settingsBtn" type="button" aria-label="Settings">⚙️</button></div>
+</header>
+<section id="settingsPanel" class="panel hidden">
+  <label for="apiKeyInput">🔑 Gemini API Key</label>
+  <input type="password" id="apiKeyInput" placeholder="Paste your Gemini API key" autocomplete="off">
+  <button id="saveKeyBtn" type="button">💾 Save Key</button>
+  <small>Key isi browser ke local storage mein save hoti hai. Shared/public device par save na karein.</small>
+</section>
+<nav id="tabBar" class="tab-bar hidden" aria-label="RAM GPT tools">
+  <button class="tab active" data-tab="chat" type="button">💬 Chat</button>
+  <button class="tab" data-tab="code" type="button">💻 Code Runner</button>
+  <button class="tab" data-tab="photo" type="button">🖼️ Photo Editor</button>
+  <button class="tab" data-tab="media" type="button">🎬 Media Lab</button>
+  <button class="tab" data-tab="apk" type="button">📦 APK Analyzer</button>
+</nav>
+<main class="main-content">
+  <section id="page-chat" class="page active">
+    <div class="welcome"><h2>Namaste RAM ji! 🙏</h2><p>Main RAM GPT hoon. Coding, learning, APK structure, photo aur audio/video editing mein madad kar sakta hoon.</p></div>
+    <div id="chatBox" aria-live="polite"></div>
+    <div id="typing" class="typing hidden">⏳ RAM GPT soch raha hai...</div>
+    <div class="input-bar"><textarea id="userInput" rows="1" placeholder="Likho ya bolo... (Enter = Send)" aria-label="Message"></textarea><button id="micBtn" type="button" title="Voice input">🎙️</button><button id="sendBtn" type="button" aria-label="Send">➤</button><button id="clearBtn" type="button" title="Clear chat">🗑️</button></div>
+  </section>
+  <section id="page-code" class="page tool-page">
+    <h2>💻 Code Runner</h2><p>HTML/CSS/JS snippets ko browser mein test karein. Sirf trusted code run karein.</p>
+    <label for="codeLang">Language</label><select id="codeLang"><option value="web">HTML</option><option value="js">JavaScript</option><option value="python">Python / C++ (instructions)</option></select>
+    <textarea id="codeArea" class="code-area" spellcheck="false" aria-label="Code editor"></textarea><button id="runBtn" type="button">▶ Run Code</button>
+    <iframe id="previewFrame" class="preview hidden" title="Code preview" sandbox="allow-scripts"></iframe><pre id="consoleOut" class="console hidden"></pre>
+  </section>
+  <section id="page-photo" class="page tool-page">
+    <h2>🖼️ Photo Editor</h2><input type="file" id="imgUpload" accept="image/*">
+    <div class="edit-filters"><button data-filter="none" class="hot" type="button">Original</button><button data-filter="grayscale" type="button">B&W</button><button data-filter="sepia" type="button">Sepia</button><button data-filter="invert" type="button">Invert</button><button data-filter="vintage" type="button">Vintage</button></div>
+    <label>Brightness <input id="brightRange" type="range" min="0" max="200" value="100"></label><label>Contrast <input id="contrastRange" type="range" min="0" max="200" value="100"></label><label>Saturation <input id="satRange" type="range" min="0" max="200" value="100"></label><label>Blur <input id="blurRange" type="range" min="0" max="10" value="0"></label>
+    <canvas id="editCanvas"></canvas><button id="downloadImg" type="button">⬇ Download Edited Photo</button>
+  </section>
+  <section id="page-media" class="page tool-page">
+    <h2>🎬 Media Lab</h2><input type="file" id="mediaUpload" accept="audio/*,video/*">
+    <video id="vidPlayer" class="media-player hidden" controls playsinline></video><audio id="audPlayer" class="media-player hidden" controls></audio>
+    <label>Playback speed <select id="speedSel"><option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option></select></label>
+    <label>Volume <input id="volRange" type="range" min="0" max="100" value="100"></label>
+    <div id="vidFilters" class="edit-filters"><button data-vf="none" type="button">Normal</button><button data-vf="grayscale(1)" type="button">B&W</button><button data-vf="sepia(1)" type="button">Sepia</button></div>
+    <button id="snapshotBtn" type="button">📸 Video Snapshot</button><canvas id="snapCanvas" class="hidden"></canvas>
+    <button id="recordBtn" type="button">🎙️ Recording Start</button><span id="recStatus" class="hidden">🔴 Recording...</span>
+  </section>
+  <section id="page-apk" class="page tool-page">
+    <h2>📦 APK Analyzer</h2><p>APK/ZIP archive ka basic structure inspect karein. Yeh static overview hai, decompilation/cracking nahi.</p><input type="file" id="apkFile" accept=".apk,.zip,application/zip,application/vnd.android.package-archive"><pre id="apkResult" class="console"></pre>
+  </section>
+</main>
 <footer>Made by RAM in Phulpur ❤️ | Powered by Gemini</footer>
-
-<script src="app.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
+<script src="app.js" defer></script>
 </body>
 </html>
