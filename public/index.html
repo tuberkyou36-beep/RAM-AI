@@ -7,70 +7,245 @@
 <title>RAM GPT 🚀</title>
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="styles.css">
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; flex-direction: column; }
+  .header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: #111827; border-bottom: 1px solid #1f2937; }
+  .header h1 { margin: 0; font-size: 18px; }
+  .header span { font-size: 12px; color: #94a3b8; }
+  .header-actions { display: flex; gap: 8px; }
+  .header-actions button, .input-bar button, #runBtn, #downloadImg, #snapshotBtn, #recordBtn { background: #00d4aa; color: #062822; border: none; border-radius: 8px; padding: 8px 12px; font-weight: 600; cursor: pointer; }
+  .tab-bar { display: flex; gap: 6px; padding: 8px 12px; background: #1e293b; overflow-x: auto; }
+  .tab { background: #0f172a; color: #cbd5e1; border: 1px solid #334155; border-radius: 8px; padding: 6px 10px; cursor: pointer; white-space: nowrap; }
+  .tab.active { background: #00d4aa; color: #062822; border-color: #00d4aa; font-weight: 700; }
+  .main-content { flex: 1; padding: 14px; max-width: 900px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+  .page { display: none; }
+  .page.active { display: block; }
+  #chatBox { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; padding: 8px 0; }
+  .msg { padding: 10px 14px; border-radius: 12px; max-width: 85%; white-space: pre-wrap; line-height: 1.45; }
+  .msg.user { background: #2563eb; color: #fff; align-self: flex-end; }
+  .msg.bot { background: #1e293b; color: #f1f5f9; align-self: flex-start; border: 1px solid #334155; }
+  .typing { font-size: 13px; color: #34d399; margin: 6px 0; }
+  .input-bar { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+  .input-bar textarea { flex: 1; background: #1e293b; color: #fff; border: 1px solid #334155; border-radius: 10px; padding: 10px; resize: none; font-family: inherit; }
+  .tool-page { display: none; flex-direction: column; gap: 10px; }
+  .tool-page.active { display: flex; }
+  .code-area, .console { width: 100%; min-height: 150px; background: #020617; color: #e2e8f0; border: 1px solid #334155; border-radius: 8px; padding: 10px; box-sizing: border-box; }
+  .preview, .media-player { width: 100%; max-height: 280px; border-radius: 8px; background: #000; }
+  .edit-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+  .edit-filters button.hot { outline: 2px solid #00d4aa; }
+  canvas { max-width: 100%; border-radius: 8px; }
+  footer { text-align: center; padding: 10px; font-size: 12px; color: #94a3b8; border-top: 1px solid #1f2937; }
+  .hidden { display: none !important; }
+</style>
 </head>
 <body>
-<!-- Original private-owner lock screen retained and repaired. -->
-<div id="lockScreen" class="lock-screen">
-  <div class="lock-box">
-    <h2>🔒 RAM GPT</h2>
-    <p id="lockHint">Private AI — pehli baar apna local password banayein</p>
-    <input type="password" id="lockPass" placeholder="Password daalein..." autocomplete="current-password">
-    <button id="unlockBtn" type="button">🔓 Unlock / Set Password</button>
-    <div id="lockMsg" role="status"></div>
-    <small>Yeh sirf is browser ka local lock hai; sensitive data ke liye server-side authentication zaroori hai.</small>
-  </div>
-</div>
 <header class="header">
   <div><h1>🤖 RAM GPT</h1><span id="ownerTag">Personal AI • Phulpur</span></div>
-  <div class="header-actions"><button id="toolBtn" type="button" aria-label="Tools">🧰 Tools</button><button id="settingsBtn" type="button" aria-label="Settings">⚙️</button></div>
+  <div class="header-actions"><button id="toolBtn" type="button" aria-label="Tools">🧰 Tools</button></div>
 </header>
-<section id="settingsPanel" class="panel hidden">
-  <label for="apiKeyInput">🔑 Gemini API Key</label>
-  <input type="password" id="apiKeyInput" placeholder="Paste your Gemini API key" autocomplete="off">
-  <button id="saveKeyBtn" type="button">💾 Save Key</button>
-  <small>Key isi browser ke local storage mein save hoti hai. Shared/public device par save na karein.</small>
-</section>
-<nav id="tabBar" class="tab-bar hidden" aria-label="RAM GPT tools">
+
+<nav id="tabBar" class="tab-bar" aria-label="RAM GPT tools">
   <button class="tab active" data-tab="chat" type="button">💬 Chat</button>
   <button class="tab" data-tab="code" type="button">💻 Code Runner</button>
   <button class="tab" data-tab="photo" type="button">🖼️ Photo Editor</button>
   <button class="tab" data-tab="media" type="button">🎬 Media Lab</button>
   <button class="tab" data-tab="apk" type="button">📦 APK Analyzer</button>
 </nav>
+
 <main class="main-content">
   <section id="page-chat" class="page active">
-    <div class="welcome"><h2>Namaste RAM ji! 🙏</h2><p>Main RAM GPT hoon. Coding, learning, APK structure, photo aur audio/video editing mein madad kar sakta hoon.</p></div>
+    <div class="welcome"><h2>Namaste RAM ji! 🙏</h2><p>Main RAM GPT hoon. Direct message bhejiye, turant jawab milega.</p></div>
     <div id="chatBox" aria-live="polite"></div>
     <div id="typing" class="typing hidden">⏳ RAM GPT soch raha hai...</div>
-    <div class="input-bar"><textarea id="userInput" rows="1" placeholder="Likho ya bolo... (Enter = Send)" aria-label="Message"></textarea><button id="micBtn" type="button" title="Voice input">🎙️</button><button id="sendBtn" type="button" aria-label="Send">➤</button><button id="clearBtn" type="button" title="Clear chat">🗑️</button></div>
+    <div class="input-bar">
+      <textarea id="userInput" rows="1" placeholder="Likho ya bolo... (Enter = Send)" aria-label="Message"></textarea>
+      <button id="micBtn" type="button" title="Voice input">🎙️</button>
+      <button id="sendBtn" type="button" aria-label="Send">➤</button>
+      <button id="clearBtn" type="button" title="Clear chat">🗑️</button>
+    </div>
   </section>
+
   <section id="page-code" class="page tool-page">
-    <h2>💻 Code Runner</h2><p>HTML/CSS/JS snippets ko browser mein test karein. Sirf trusted code run karein.</p>
-    <label for="codeLang">Language</label><select id="codeLang"><option value="web">HTML</option><option value="js">JavaScript</option><option value="python">Python / C++ (instructions)</option></select>
-    <textarea id="codeArea" class="code-area" spellcheck="false" aria-label="Code editor"></textarea><button id="runBtn" type="button">▶ Run Code</button>
-    <iframe id="previewFrame" class="preview hidden" title="Code preview" sandbox="allow-scripts"></iframe><pre id="consoleOut" class="console hidden"></pre>
+    <h2>💻 Code Runner</h2>
+    <label for="codeLang">Language</label>
+    <select id="codeLang"><option value="web">HTML</option><option value="js">JavaScript</option></select>
+    <textarea id="codeArea" class="code-area" spellcheck="false" aria-label="Code editor"></textarea>
+    <button id="runBtn" type="button">▶ Run Code</button>
+    <iframe id="previewFrame" class="preview hidden" title="Code preview" sandbox="allow-scripts"></iframe>
+    <pre id="consoleOut" class="console hidden"></pre>
   </section>
+
   <section id="page-photo" class="page tool-page">
-    <h2>🖼️ Photo Editor</h2><input type="file" id="imgUpload" accept="image/*">
-    <div class="edit-filters"><button data-filter="none" class="hot" type="button">Original</button><button data-filter="grayscale" type="button">B&W</button><button data-filter="sepia" type="button">Sepia</button><button data-filter="invert" type="button">Invert</button><button data-filter="vintage" type="button">Vintage</button></div>
-    <label>Brightness <input id="brightRange" type="range" min="0" max="200" value="100"></label><label>Contrast <input id="contrastRange" type="range" min="0" max="200" value="100"></label><label>Saturation <input id="satRange" type="range" min="0" max="200" value="100"></label><label>Blur <input id="blurRange" type="range" min="0" max="10" value="0"></label>
-    <canvas id="editCanvas"></canvas><button id="downloadImg" type="button">⬇ Download Edited Photo</button>
+    <h2>🖼️ Photo Editor</h2>
+    <input type="file" id="imgUpload" accept="image/*">
+    <div class="edit-filters">
+      <button data-filter="none" class="hot" type="button">Original</button>
+      <button data-filter="grayscale" type="button">B&W</button>
+      <button data-filter="sepia" type="button">Sepia</button>
+      <button data-filter="invert" type="button">Invert</button>
+      <button data-filter="vintage" type="button">Vintage</button>
+    </div>
+    <label>Brightness <input id="brightRange" type="range" min="0" max="200" value="100"></label>
+    <label>Contrast <input id="contrastRange" type="range" min="0" max="200" value="100"></label>
+    <label>Saturation <input id="satRange" type="range" min="0" max="200" value="100"></label>
+    <label>Blur <input id="blurRange" type="range" min="0" max="10" value="0"></label>
+    <canvas id="editCanvas"></canvas>
+    <button id="downloadImg" type="button">⬇ Download Edited Photo</button>
   </section>
+
   <section id="page-media" class="page tool-page">
-    <h2>🎬 Media Lab</h2><input type="file" id="mediaUpload" accept="audio/*,video/*">
-    <video id="vidPlayer" class="media-player hidden" controls playsinline></video><audio id="audPlayer" class="media-player hidden" controls></audio>
+    <h2>🎬 Media Lab</h2>
+    <input type="file" id="mediaUpload" accept="audio/*,video/*">
+    <video id="vidPlayer" class="media-player hidden" controls playsinline></video>
+    <audio id="audPlayer" class="media-player hidden" controls></audio>
     <label>Playback speed <select id="speedSel"><option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option></select></label>
     <label>Volume <input id="volRange" type="range" min="0" max="100" value="100"></label>
-    <div id="vidFilters" class="edit-filters"><button data-vf="none" type="button">Normal</button><button data-vf="grayscale(1)" type="button">B&W</button><button data-vf="sepia(1)" type="button">Sepia</button></div>
-    <button id="snapshotBtn" type="button">📸 Video Snapshot</button><canvas id="snapCanvas" class="hidden"></canvas>
-    <button id="recordBtn" type="button">🎙️ Recording Start</button><span id="recStatus" class="hidden">🔴 Recording...</span>
+    <div id="vidFilters" class="edit-filters">
+      <button data-vf="none" type="button">Normal</button>
+      <button data-vf="grayscale(1)" type="button">B&W</button>
+      <button data-vf="sepia(1)" type="button">Sepia</button>
+    </div>
+    <button id="snapshotBtn" type="button">📸 Video Snapshot</button>
+    <canvas id="snapCanvas" class="hidden"></canvas>
+    <button id="recordBtn" type="button">🎙️ Recording Start</button>
+    <span id="recStatus" class="hidden">🔴 Recording...</span>
   </section>
+
   <section id="page-apk" class="page tool-page">
-    <h2>📦 APK Analyzer</h2><p>APK/ZIP archive ka basic structure inspect karein. Yeh static overview hai, decompilation/cracking nahi.</p><input type="file" id="apkFile" accept=".apk,.zip,application/zip,application/vnd.android.package-archive"><pre id="apkResult" class="console"></pre>
+    <h2>📦 APK Analyzer</h2>
+    <input type="file" id="apkFile" accept=".apk,.zip,application/zip,application/vnd.android.package-archive">
+    <pre id="apkResult" class="console"></pre>
   </section>
 </main>
+
 <footer>Made by RAM in Phulpur ❤️ | Powered by Gemini</footer>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
-<script src="app.js" defer></script>
+<script>
+(() => {
+  const chatBox = document.getElementById("chatBox");
+  const userInput = document.getElementById("userInput");
+  const sendBtn = document.getElementById("sendBtn");
+  const clearBtn = document.getElementById("clearBtn");
+  const typing = document.getElementById("typing");
+  const toolBtn = document.getElementById("toolBtn");
+  const tabBar = document.getElementById("tabBar");
+
+  const history = [];
+
+  function addMsg(role, text) {
+    const div = document.createElement("div");
+    div.className = "msg " + role;
+    div.textContent = text;
+    chatBox.appendChild(div);
+    chatBox.scrollTop = chatBox.scrollHeight;
+    return div;
+  }
+
+  addMsg("bot", "Namaste RAM ji! 🙏 RAM GPT ready hai. Aapka message bhejiye.");
+
+  async function sendChat() {
+    const text = userInput.value.trim();
+    if (!text) return;
+
+    addMsg("user", text);
+    userInput.value = "";
+    history.push({ role: "user", parts: [{ text }] });
+    typing.classList.remove("hidden");
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ history })
+      });
+      const data = await res.json();
+      typing.classList.add("hidden");
+
+      if (!res.ok || !data.reply) {
+        history.pop();
+        addMsg("bot", "⚠️ " + (data.error || "Jawab nahi aaya, dobara try karein."));
+        return;
+      }
+
+      history.push({ role: "model", parts: [{ text: data.reply }] });
+      addMsg("bot", data.reply);
+    } catch (err) {
+      typing.classList.add("hidden");
+      history.pop();
+      addMsg("bot", "⚠️ Network issue: " + err.message);
+    }
+  }
+
+  sendBtn.addEventListener("click", sendChat);
+  userInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendChat();
+    }
+  });
+  clearBtn.addEventListener("click", () => {
+    history.length = 0;
+    chatBox.innerHTML = "";
+    addMsg("bot", "Chat clear ho gayi RAM ji! 🙏");
+  });
+
+  toolBtn.addEventListener("click", () => {
+    tabBar.classList.toggle("hidden");
+  });
+
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+      document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
+      tab.classList.add("active");
+      const target = document.getElementById("page-" + tab.dataset.tab);
+      if (target) target.classList.add("active");
+    });
+  });
+
+  // Code Runner
+  const runBtn = document.getElementById("runBtn");
+  const codeArea = document.getElementById("codeArea");
+  const codeLang = document.getElementById("codeLang");
+  const previewFrame = document.getElementById("previewFrame");
+  const consoleOut = document.getElementById("consoleOut");
+  runBtn.addEventListener("click", () => {
+    const code = codeArea.value;
+    if (codeLang.value === "web") {
+      consoleOut.classList.add("hidden");
+      previewFrame.classList.remove("hidden");
+      previewFrame.srcdoc = code;
+    } else {
+      previewFrame.classList.add("hidden");
+      consoleOut.classList.remove("hidden");
+      try {
+        const logs = [];
+        const origLog = console.log;
+        console.log = (...args) => logs.push(args.join(" "));
+        const fn = new Function(code);
+        const out = fn();
+        console.log = origLog;
+        consoleOut.textContent = logs.join("\n") || (out !== undefined ? String(out) : "Done");
+      } catch (e) {
+        consoleOut.textContent = "Error: " + e.message;
+      }
+    }
+  });
+
+  // APK Analyzer
+  const apkFile = document.getElementById("apkFile");
+  const apkResult = document.getElementById("apkResult");
+  if (apkFile) {
+    apkFile.addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file || typeof JSZip === "undefined") return;
+      apkResult.textContent = "Analyzing...";
+      const zip = await JSZip.loadAsync(file);
+      const names = Object.keys(zip.files);
+      apkResult.textContent = `File: ${file.name}\nTotal entries: ${names.length}\n.so libs: ${names.filter(n => n.endsWith(".so")).length}\n.dex files: ${names.filter(n => n.endsWith(".dex")).length}`;
+    });
+  }
+})();
+</script>
 </body>
 </html>
