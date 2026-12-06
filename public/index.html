@@ -1,1 +1,61 @@
 
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAM GPT 🚀</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body>
+
+<!-- 🔐 LOGIN LOCK SCREEN -->
+<div id="lockScreen">
+  <div class="lock-box">
+    <h2>🔒 RAM GPT</h2>
+    <p>Private AI — sirf owner ke liye</p>
+    <input type="password" id="lockPass" placeholder="Password daalo..."
+           onkeypress="if(event.key==='Enter') tryUnlock()">
+    <button onclick="tryUnlock()">🔓 Unlock</button>
+    <div id="lockMsg"></div>
+  </div>
+</div>
+
+<!-- Main Header -->
+<div class="header">
+  <h1>🤖 RAM GPT</h1>
+  <span id="ownerTag">Personal AI • Phulpur</span>
+  <button id="settingsBtn" onclick="toggleSettings()">⚙️</button>
+</div>
+
+<!-- Settings Panel -->
+<div id="settingsPanel" class="hidden">
+  <label>🔑 Gemini API Key:</label>
+  <input type="password" id="apiKeyInput" placeholder="Paste your AI Studio key here...">
+  <button onclick="saveKey()">💾 Save</button>
+  <small>Key sirf tumhare browser me save hogi (localStorage)</small>
+</div>
+
+<!-- APK Upload -->
+<div class="upload-bar">
+  <label for="apkFile">📦 APK Analyze karo:</label>
+  <input type="file" id="apkFile" accept=".apk,.zip">
+  <div id="apkResult"></div>
+</div>
+
+<!-- Chat Area -->
+<div id="chatBox"></div>
+
+<!-- Input -->
+<div class="input-bar">
+  <input type="text" id="userInput" placeholder="Kuch bhi pucho... (kisi bhi bhasha me)"
+         onkeypress="if(event.key==='Enter') sendMessage()">
+  <button onclick="sendMessage()" id="sendBtn">➤</button>
+</div>
+
+<footer>Made by RAM in Phulpur ❤️ | Powered by Gemini</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
