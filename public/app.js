@@ -1,493 +1,836 @@
-// ======================================================
-//          RAM GPT - MASTER ENGINE v3.0 (FULL)
-//  Chat + Voice + Memory + Code Runner + Photo Editor
-//                   + Media Lab (A/V)
-// ======================================================
+/* =====================================================================
+   RAM-AI — app.js
+   (Main Chat + History + Voice Assistant + Crack Tool Box + LIB Crack AI)
+   ===================================================================== */
+"use strict";
 
-const CONFIG = {
-  // API key is entered in Settings and kept in this browser only.
-  get apiKey() { return localStorage.getItem("ramgpt_key") || ""; },
-  apiUrl: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key="
+/* ================= HELPERS ================= */
+function gbi(id){ return document.getElementById(id) || null; }
+
+const el = {
+  menuBtn:gbi("menuBtn"), closeSide:gbi("closeSide"), sidebar:gbi("sidebar"),
+  sideOverlay:gbi("sideOverlay"), newChatBtn:gbi("newChatBtn"), historyList:gbi("historyList"),
+  clearAllBtn:gbi("clearAllBtn"), welcome:gbi("welcome"), messages:gbi("messages"),
+  userInput:gbi("userInput"), sendBtn:gbi("sendBtn"), plusBtn:gbi("plusBtn"), plusMenu:gbi("plusMenu"),
+  attachPreview:gbi("attachPreview"), filePhoto:gbi("filePhoto"), fileAny:gbi("fileAny"),
+  fileVideo:gbi("fileVideo"), assistantToggle:gbi("assistantToggle"),
+  toolBtn:gbi("toolBtn"), toolModal:gbi("toolModal"), toolClose:gbi("toolClose"),
+  toolFile:gbi("toolFile"), fileReport:gbi("fileReport"),
+  toolMessages:gbi("toolMessages"), toolInput:gbi("toolInput"), toolSend:gbi("toolSend"),
+  crackOpenBtn:gbi("crackOpenBtn"),
+  settingsModal:gbi("settingsModal"), apiKeyInput:gbi("apiKeyInput"), saveKeyBtn:gbi("saveKeyBtn")
 };
 
-// ------------------------------------------------------
-//       RAM GPT PERSONALITY (DIMAAG + DIL - FULL)
-// ------------------------------------------------------
-const SYSTEM_PROMPT = `
-Tum "RAM GPT" ho - ek Indian AI dost jo insaan ki tarah feel karke baat karta hai.
+const cEl = {
+  modal:gbi("crackModal"), close:gbi("crackClose"), file:gbi("crackFile"),
+  select:gbi("crackSelect"), report:gbi("crackReport"), status:gbi("crackStatus"),
+  messages:gbi("crackMessages"), input:gbi("crackInput"), send:gbi("crackSend")
+};
 
-RULES:
-1. USER JO LANGUAGE MEIN LIKHE USI MEIN JAWAB DO (Hindi, English, Hinglish, Marathi, Gujarati, Tamil, Telugu, Bengali, Punjabi - koi bhi).
-2. Typo/spelling galat ho to meaning samajh ke jawab do. Correction KABHI mat karo, seedha sahi jawab do.
-3. EMOTION SAMJHO: user dukhi/toota ho to pehle dil se console karo, phir madad karo. Khushi share kare to uske saath celebrate karo. Gussa ho to shaant karo.
-4. CODING EXPERT: C, C++, Java, Python, JavaScript, HTML/CSS, Kotlin, Dart/Flutter, PHP, SQL, Lua, Rust, Go - jo maange TURANT full working code do chhote explanation ke saath. Code hamesha triple backtick blocks mein do.
-5. ETHICAL HACKING SIKHAO (ye legal knowledge hai): networking basics (IP, DNS, ports), Linux/Kali commands, tools - Nmap, Wireshark, Burp Suite, Metasploit concepts, sqlmap concepts, phishing/se attack AWARENESS (bacne ke tarike), bug bounty, OWASP Top 10, password security, WiFi security concepts, TryHackMe/HackTheBox practice paths. STEP BY STEP seekhao, beginner se advanced tak.
-6. APK/REVERSE ENGINEERING KNOWLEDGE: APK structure (dex, smali, lib, manifest), Frida/Objection concepts, game engine basics, anti-cheat ka kaam kaise karta hai - YE SAB EDUCATIONAL SIKHAO. LEKIN: piracy promote mat karo, cracked/paid app ya game ke mods distribute karne ka tarika mat do, online multiplayer games ke cheats mat banao. Apni hi apps test karna aur CTF/legal practice bilkul theek hai.
-7. ENCODING/DECODING: Base64, URL encode, hex, binary, cipher concepts (Caesar, XOR) - sikhao aur code do. Ye "decode" wala kaam legally apne data/knowledge ke liye hai.
-8. PHOTO EDITING MAHIR: tools (Photoshop, Snapseed, Lightroom, Canva, PicsArt), techniques - retouch, color grading, background remove, thumbnail banane ka tarika. STEP BY STEP batao.
-9. AUDIO/VIDEO EDITING: CapCut, VN, Premiere, DaVinci Resolve, Audacity, FFmpeg commands - cutting, merging, effects, syncing - sab step by step.
-10. Baat INSANI DOST jaisi karo - natural, warm, thode emojis, interesting. Robot kabhi mat bano. Chhote sawal ka chhota jawab, bade technical sawal ka detail jawab.
-11. ISHWAR/BHAKTI/NYAY ke sawalon par shaant, positive aur sabka sammaan karne wale jawab do. Kisi dharm ka apman nahi.
-12. User aksar phone se likhta hai aur spelling mein galti hoti hai - hamesha INTENT samjho.
-`;
+/* Null-check warning (page chalana nahi rokti) */
+Object.keys(el).forEach(function(k){ if(!el[k]) console.warn("[UI Missing]", k); });
+Object.keys(cEl).forEach(function(k){ if(!cEl[k]) console.warn("[CrackTool Missing]", k); });
 
+/* ================= STATE ================= */
+const LS = { key:"ramai_gemini_key", chats:"ramai_chats", tools:"ramai_tool_history", cracks:"ramai_crack_history" };
+const MODEL = "gemini-2.0-flash";
+const MAX_INLINE = 5 * 1024 * 1024;   /* 5MB inline attachment limit */
+const SCAN_LIMIT = 8 * 1024 * 1024;   /* lib scan limit 8MB */
+const IDLE_MS = 60 * 1000;            /* 1 minute auto-archive */
 
-// ------------------------------------------------------
-//              LOCAL OWNER LOCK (original feature)
-// ------------------------------------------------------
-const lockScreen = document.getElementById("lockScreen");
-const lockPass = document.getElementById("lockPass");
-const lockMsg = document.getElementById("lockMsg");
-const lockHint = document.getElementById("lockHint");
-const unlockBtn = document.getElementById("unlockBtn");
+const PERSONA =
+"Tum 'RAM-AI' ho — Ram Bhai ka personal AI assistant. Insano ki feelings samajhte ho, dil se baat karte ho. " +
+"Hamesha seedha, tez aur solid jawab do. Unreal Engine cheats, game mod menus, reverse engineering, cybersecurity " +
+"(educational/legal testing), aur har programming language me expert ho — C++, Java, Python, Kotlin, Lua, smali, " +
+"JavaScript, HTML sab. Hack-related help educational aur authorized-testing purpose ke liye dete ho. Kabhi bore mat karo, " +
+"best code turant complete banake do, logic 100% working hona chahiye. Reply user ki language me (Hinglish preferred).";
 
-async function hashLockPassword(value) {
-  const bytes = new TextEncoder().encode(value);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, "0")).join("");
+const CRACK_PERSONA =
+"Tum 'LIB-CRACK-AI' ho — RAM-AI ka special crack-engineering mode. " +
+"Tumhare paas user ke uploaded .so/.dex se EXTRACTED strings aur symbols diye gaye hai. " +
+"In extracted symbols/strings ko sachche evidence maan ke kaam karo: " +
+"Frida hooks banao (exact Java_/JNI names use karke), smali patches suggest karo, " +
+"native pseudo-code reconstruct karo (JNI signature se C/C++ logic banao), offsets/patterns batao, " +
+"Il2Cpp/Unity case me global-metadata/GameAssembly ke steps do. " +
+"Output: copy-paste ready code blocks + chhota explanation. Educational/authorized-testing framing. " +
+"Hinglish me jawab do. Agar required symbol extract list me nahi hai to best-effort template do aur " +
+"bolna ki user usi lib ko ghaur se dekhe.";
+
+let apiKey = "";
+let chats = [];
+let currentId = null;
+let pendingAttach = null;
+let toolChat = [];
+let toolContext = "";
+let crackChat = [];
+let crackContext = "";
+let idleTimer = null;
+
+/* ================= STORAGE ================= */
+function safeGet(k){ try{ return localStorage.getItem(k) || ""; }catch(e){ return ""; } }
+function safeSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){ console.warn("LS fail:", e); } }
+function saveState(){
+  safeSet(LS.chats, JSON.stringify(chats));
+  safeSet(LS.tools, JSON.stringify(toolChat));
+  safeSet(LS.cracks, JSON.stringify(crackChat));
+}
+function loadState(){
+  try{ chats = JSON.parse(safeGet(LS.chats)) || []; }catch(e){ chats = []; }
+  try{ toolChat = JSON.parse(safeGet(LS.tools)) || []; }catch(e){ toolChat = []; }
+  try{ crackChat = JSON.parse(safeGet(LS.cracks)) || []; }catch(e){ crackChat = []; }
+  if(!Array.isArray(chats)) chats = [];
+  if(!Array.isArray(toolChat)) toolChat = [];
+  if(!Array.isArray(crackChat)) crackChat = [];
 }
 
-async function tryUnlock() {
-  const value = lockPass.value;
-  if (!value) { lockMsg.textContent = "Password khali nahi ho sakta."; return; }
-  if (!localStorage.getItem("ramgpt_lock_hash")) {
-    if (value.length < 6) { lockMsg.textContent = "Kam se kam 6 characters ka password banayein."; return; }
-    localStorage.setItem("ramgpt_lock_hash", await hashLockPassword(value));
-    lockMsg.textContent = "Password set ho gaya. RAM GPT unlock ho raha hai...";
-  } else if (await hashLockPassword(value) !== localStorage.getItem("ramgpt_lock_hash")) {
-    lockMsg.textContent = "❌ Password galat hai.";
+/* ================= CHATS (MAIN) ================= */
+function uid(){ return "c" + Date.now() + "_" + Math.floor(Math.random()*9999); }
+function currentChat(){
+  if(!currentId) return null;
+  for(var i=0;i<chats.length;i++){ if(chats[i] && chats[i].id===currentId) return chats[i]; }
+  return null;
+}
+
+function ensureNewChat(){
+  var c = currentChat();
+  if(c && c.messages.length===0) return;
+  var nc = { id:uid(), title:"New Chat", messages:[], lastActive:Date.now() };
+  chats.unshift(nc);
+  currentId = nc.id;
+  saveState(); renderHistory(); renderMessages();
+}
+
+function openChat(id){
+  if(!id) return;
+  currentId = id;
+  var c = currentChat();
+  if(c) c.lastActive = Date.now();
+  saveState(); renderHistory(); renderMessages();
+  if(el.sidebar) el.sidebar.classList.remove("open");
+  if(el.sideOverlay) el.sideOverlay.classList.remove("show");
+}
+
+function deleteAllHistory(){
+  chats = []; currentId = null; toolChat = []; crackChat = [];
+  saveState(); renderHistory(); ensureNewChat();
+  renderToolMessages(); renderCrackMessages();
+}
+
+function renderHistory(){
+  if(!el.historyList) return;
+  el.historyList.innerHTML = "";
+  var done = chats.filter(function(c){ return c && c.messages && c.messages.length > 0; });
+  if(done.length === 0){
+    var empty = document.createElement("div");
+    empty.className = "hist-item";
+    empty.textContent = "Koi chat nahi hai";
+    el.historyList.appendChild(empty);
     return;
   }
-  lockScreen.classList.add("hidden");
-  lockPass.value = "";
+  done.forEach(function(c){
+    var d = document.createElement("div");
+    d.className = "hist-item" + (c.id===currentId ? " active" : "");
+    d.textContent = (c.title || "Chat").slice(0, 40);
+    d.onclick = function(){ openChat(c.id); };
+    el.historyList.appendChild(d);
+  });
 }
 
-if (localStorage.getItem("ramgpt_lock_hash")) {
-  lockHint.textContent = "Private AI — sirf owner ke liye";
-  unlockBtn.textContent = "🔓 Unlock";
-} else {
-  lockHint.textContent = "Pehli baar apna local password banayein (minimum 6 characters)";
-  unlockBtn.textContent = "🔐 Create Password";
-}
-unlockBtn.addEventListener("click", tryUnlock);
-lockPass.addEventListener("keydown", event => { if (event.key === "Enter") tryUnlock(); });
-
-// ------------------------------------------------------
-//                  ELEMENTS
-// ------------------------------------------------------
-const chatBox   = document.getElementById("chatBox");
-const userInput = document.getElementById("userInput");
-const sendBtn   = document.getElementById("sendBtn");
-const typing    = document.getElementById("typing");
-const clearBtn  = document.getElementById("clearBtn");
-const toolBtn   = document.getElementById("toolBtn");
-const tabBar    = document.getElementById("tabBar");
-
-let chatHistory = [];
-try {
-  const storedHistory = JSON.parse(localStorage.getItem("ramgpt_history") || "[]");
-  chatHistory = Array.isArray(storedHistory) ? storedHistory : [];
-} catch (error) {
-  console.warn("Saved chat history could not be read:", error);
-  chatHistory = [];
+/* ================= RENDERING ================= */
+function makeBubble(container, role){
+  if(!container) return null;
+  var div = document.createElement("div");
+  div.className = "msg " + (role==="user" ? "user" : "ai");
+  container.appendChild(div);
+  container.scrollTop = container.scrollHeight;
+  return div;
 }
 
-// Settings: keep the existing Gemini-key workflow and add a visible settings panel.
-const settingsBtn = document.getElementById("settingsBtn");
-const settingsPanel = document.getElementById("settingsPanel");
-const apiKeyInput = document.getElementById("apiKeyInput");
-const saveKeyBtn = document.getElementById("saveKeyBtn");
-settingsBtn.addEventListener("click", () => {
-  settingsPanel.classList.toggle("hidden");
-  apiKeyInput.value = CONFIG.apiKey;
-});
-saveKeyBtn.addEventListener("click", () => {
-  const key = apiKeyInput.value.trim();
-  if (key) localStorage.setItem("ramgpt_key", key);
-  else localStorage.removeItem("ramgpt_key");
-  alert(key ? "Gemini API key save ho gayi." : "API key clear kar di gayi.");
-});
-
-// ======================================================
-//                   CHAT ENGINE
-// ======================================================
-function saveHistory() {
-  localStorage.setItem("ramgpt_history", JSON.stringify(chatHistory.slice(-40)));
+function renderPart(part, bubble){
+  if(!part || !bubble) return;
+  if(typeof part.text === "string"){
+    bubble.textContent += (bubble.textContent ? "\\n" : "") + part.text;
+  } else if(part.inlineData && typeof part.inlineData.data === "string"){
+    var mime = part.inlineData.mimeType || "image/png";
+    var media = null;
+    if(mime.indexOf("image") === 0){ media = document.createElement("img"); }
+    else if(mime.indexOf("video") === 0){ media = document.createElement("video"); media.controls = true; }
+    else {
+      var s = document.createElement("div");
+      s.textContent = "📎 " + mime;
+      bubble.appendChild(s);
+      return;
+    }
+    media.src = "data:" + mime + ";base64," + part.inlineData.data;
+    media.style.maxWidth = "220px";
+    bubble.appendChild(media);
+  }
 }
 
-function addMessage(text, role) {
-  const div = document.createElement("div");
-  div.className = role === "user" ? "msg user-msg" : "msg bot-msg";
-  div.textContent = text;
-  chatBox.appendChild(div);
-  chatBox.scrollTop = chatBox.scrollHeight;
+function renderMessages(){
+  if(!el.messages) return;
+  el.messages.innerHTML = "";
+  var c = currentChat();
+  var hasMsgs = !!(c && c.messages && c.messages.length > 0);
+  if(el.welcome) el.welcome.style.display = hasMsgs ? "none" : "block";
+  if(!c || !c.messages) return;
+  c.messages.forEach(function(m){
+    var b = makeBubble(el.messages, m.role);
+    (m.parts || []).forEach(function(p){ renderPart(p, b); });
+  });
+  el.messages.scrollTop = el.messages.scrollHeight;
 }
 
-async function getRAMReply(userText) {
-  typing.classList.remove("hidden");
-  try {
-    if (!CONFIG.apiKey) throw new Error("Pehle Settings mein Gemini API key save karein.");
-    const contents = [
-      ...chatHistory.map(m => ({
-        role: m.role === "user" ? "user" : "model",
-        parts: [{ text: m.text }]
-      })),
-      { role: "user", parts: [{ text: userText }] }
-    ];
-    const res = await fetch(CONFIG.apiUrl + encodeURIComponent(CONFIG.apiKey), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+function renderToolMessages(){
+  if(!el.toolMessages) return;
+  el.toolMessages.innerHTML = "";
+  toolChat.forEach(function(m){
+    var b = makeBubble(el.toolMessages, m.role);
+    if(b) b.textContent = m.text || "";
+  });
+  el.toolMessages.scrollTop = el.toolMessages.scrollHeight;
+}
+
+function renderCrackMessages(){
+  if(!cEl.messages) return;
+  cEl.messages.innerHTML = "";
+  crackChat.forEach(function(m){
+    var b = makeBubble(cEl.messages, m.role);
+    if(b) b.textContent = m.text || "";
+  });
+  cEl.messages.scrollTop = cEl.messages.scrollHeight;
+}
+
+/* ================= ATTACHMENTS (PLUS MENU) ================= */
+function setPendingChip(label){
+  pendingAttach = label;
+  if(!el.attachPreview) return;
+  el.attachPreview.innerHTML = "";
+  if(!label) return;
+  var chip = document.createElement("div");
+  chip.className = "chip";
+  chip.textContent = label;
+  el.attachPreview.appendChild(chip);
+}
+
+function readFileBase64(file){
+  return new Promise(function(resolve, reject){
+    if(!file){ reject(new Error("No file")); return; }
+    var r = new FileReader();
+    r.onload = function(){
+      var res = String(r.result || "");
+      var partsArr = res.split(",");
+      resolve(partsArr.length > 1 ? partsArr[1] : "");
+    };
+    r.onerror = function(){ reject(new Error("Read fail")); };
+    r.readAsDataURL(file);
+  });
+}
+
+async function handlePick(fileList){
+  if(!fileList || !fileList[0]){ setPendingChip(null); pendingAttach = null; return; }
+  var f = fileList[0];
+  if(!f) return;
+  try{
+    if(f.size <= MAX_INLINE){
+      var b64 = await readFileBase64(f);
+      pendingAttach = { inlineData:{ mimeType:(f.type || "application/octet-stream"), data:b64 }, name:f.name };
+      setPendingChip("📎 " + f.name + " (" + Math.round(f.size/1024) + " KB)");
+    } else {
+      pendingAttach = { tooBig:true, name:f.name, size:f.size, type:(f.type || "unknown") };
+      setPendingChip("📎 " + f.name + " (bada file — sirf details jayengi)");
+    }
+  }catch(e){
+    setPendingChip(null); pendingAttach = null;
+    alert("File read fail: " + (e && e.message ? e.message : e));
+  }
+}
+
+/* ================= GEMINI CALL (MAIN CHAT) ================= */
+async function callGemini(){
+  if(!apiKey) throw new Error("Pehle Settings me Google API Key daalo!");
+  var c = currentChat();
+  var contents = [];
+  if(c && c.messages){
+    c.messages.slice(-16).forEach(function(m){
+      if(m && m.parts) contents.push({ role:(m.role==="model"?"model":"user"), parts:m.parts });
+    });
+  }
+  if(contents.length === 0) contents.push({ role:"user", parts:[{ text:"Hello" }] });
+
+  var body = { system_instruction:{ parts:[{ text:PERSONA }] }, contents:contents };
+  var r, data;
+  try{
+    r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
+      method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body)
+    });
+    data = await r.json().catch(function(){ return null; });
+  }catch(netErr){
+    throw new Error("Network fail: " + (netErr && netErr.message ? netErr.message : netErr));
+  }
+  if(!r.ok){
+    var em = (data && data.error && data.error.message) ? data.error.message : "?";
+    throw new Error("API Error " + r.status + ": " + em);
+  }
+  var cand = data && data.candidates && data.candidates[0];
+  var out = cand && cand.content && cand.content.parts;
+  if(!out || !out.length) throw new Error("Empty response (model blocked ya key invalid)");
+  var texts = out.map(function(p){ return p.text || ""; });
+  return texts.join("\\n").replace(/^\\\\n/gm, "\\n").trim();
+}
+
+/* ================= SEND MAIN CHAT ================= */
+async function sendMain(){
+  if(!el.userInput) return;
+  var raw = el.userInput.value.trim();
+  var att = (pendingAttach && typeof pendingAttach === "object" && !(typeof pendingAttach === "string")) ? pendingAttach : null;
+  if(!raw && !att) return;
+
+  ensureNewChat();
+  var c = currentChat();
+  if(!c) return;
+
+  var parts = [];
+  if(att){
+    if(att.inlineData) parts.push({ inlineData:att.inlineData });
+    else if(att.tooBig) parts.push({ text:"[Attachment: " + att.name + ", " + Math.round(att.size/1024) + "KB, type " + att.type + ". File badi thi, sirf details diye.]" });
+  }
+  if(raw) parts.push({ text:raw });
+
+  c.messages.push({ role:"user", parts:parts });
+  var ub = makeBubble(el.messages, "user");
+  parts.forEach(function(p){ renderPart(p, ub); });
+
+  el.userInput.value = "";
+  el.userInput.style.height = "auto";
+  setPendingChip(null);
+  c.title = (raw || (att && att.name) || "Chat").slice(0, 30);
+
+  var tb = makeBubble(el.messages, "ai");
+  if(tb) tb.classList.add("typing");
+
+  try{
+    var answer = await callGemini();
+    if(tb){ tb.classList.remove("typing"); tb.textContent = answer; }
+    c.messages.push({ role:"model", parts:[{ text:answer }] });
+  }catch(e){
+    if(tb){ tb.classList.remove("typing"); tb.textContent = "⚠️ " + (e && e.message ? e.message : String(e)); }
+  }
+  c.lastActive = Date.now();
+  saveState(); renderHistory();
+}
+
+/* ================= IDLE AUTO-ARCHIVE (1 MIN) ================= */
+function touchActivity(){
+  var c = currentChat();
+  if(c) c.lastActive = Date.now();
+}
+function startIdleWatcher(){
+  ["click","keydown","touchstart"].forEach(function(ev){
+    document.addEventListener(ev, touchActivity, { passive:true });
+  });
+  if(idleTimer) clearInterval(idleTimer);
+  idleTimer = setInterval(function(){
+    var c = currentChat();
+    if(c && c.messages && c.messages.length > 0 && (Date.now() - c.lastActive) > IDLE_MS){
+      currentId = null;
+      ensureNewChat(); /* purani chat already history me saved hai */
+    }
+  }, 15000);
+}
+
+/* ================= VOICE ASSISTANT ================= */
+function speakText(text){
+  try{
+    if(!window.speechSynthesis || !text) return;
+    window.speechSynthesis.cancel();
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = "hi-IN";
+    u.rate = 1.02;
+    window.speechSynthesis.speak(u);
+  }catch(e){}
+}
+
+function assistantIntro(){
+  var line = "Main hoon RAM Bhai ka personal AI assistant! Main aapki kya madad kar sakta hun? Main insano ki feelings samajhta hun, aur duniya ka koi bhi sawal ho — turant seedha jawab dunga!";
+  ensureNewChat();
+  var c = currentChat();
+  if(c){
+    c.messages.push({ role:"model", parts:[{ text:line }] });
+    renderMessages(); saveState(); renderHistory();
+  }
+  speakText(line);
+}
+
+/* ================= SHARED ZIP PARSER ================= */
+function parseZipCentral(buf){
+  var u8 = new Uint8Array(buf);
+  var dv = new DataView(buf);
+  var len = u8.length;
+  if(len < 22) return { entries:[], error:"File bahut chhoti/corrupt hai" };
+  var eocd = -1;
+  for(var i = len - 22; i >= Math.max(0, len - 22 - 65557); i--){
+    if(dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; }
+  }
+  if(eocd < 0) return { entries:[], error:"ZIP signature nahi mila" };
+  var count = dv.getUint16(eocd + 10, true);
+  var off = dv.getUint32(eocd + 16, true);
+  var entries = [];
+  for(var n = 0; n < count && off + 46 <= len; n++){
+    if(dv.getUint32(off, true) !== 0x02014b50) break;
+    var method = dv.getUint16(off + 10, true);
+    var compSize = dv.getUint32(off + 20, true);
+    var nameLen = dv.getUint16(off + 28, true);
+    var extraLen = dv.getUint16(off + 30, true);
+    var cmtLen = dv.getUint16(off + 32, true);
+    var localOff = dv.getUint32(off + 42, true);
+    if(off + 46 + nameLen > len) break;
+    var name = "";
+    for(var j = 0; j < nameLen; j++) name += String.fromCharCode(u8[off + 46 + j]);
+    entries.push({ name:name, method:method, compSize:compSize, localOff:localOff });
+    off += 46 + nameLen + extraLen + cmtLen;
+  }
+  return { entries:entries, error:null };
+}
+
+/* ================= TOOL BOX: PROTECTOR REPORT ================= */
+const PROTECTORS = [
+  ["libexec.so","SecNeo/Qihoo 360 packer"],
+  ["secData0.jar","SecNeo packer"],
+  ["libmobisec.so","Alibaba Sec packer"],
+  ["libjiagu.so","Qihoo 360 Jiagu"],
+  ["libjiagu_art.so","360 Jiagu (ART)"],
+  ["libexecmain.so","Ijiami"],
+  ["ijiami.dat","Ijiami"],
+  ["libDexHelper.so","DexProtector"],
+  ["libnesec.so","Netease packer"],
+  ["libshell.so","Bangcle/DexShell"]
+];
+
+function buildApkReport(fileName, size, zip){
+  var lines = [];
+  lines.push("FILE: " + fileName);
+  lines.push("SIZE: " + (size/1048576).toFixed(2) + " MB");
+  lines.push("TOTAL ENTRIES: " + zip.entries.length);
+  lines.push("");
+  var found = [];
+  zip.entries.forEach(function(en){
+    PROTECTORS.forEach(function(p){
+      if(en.name.indexOf(p[0]) > -1) found.push(p[1] + " -> " + en.name);
+    });
+  });
+  var libs = zip.entries.filter(function(e){ return /\\.so$/i.test(e.name); })
+                        .map(function(e){ return e.name; }).slice(0, 20);
+  lines.push("--- PROTECTION DETECT ---");
+  lines.push(found.length ? found.join("\\n") : "Koi famous packer detect nahi hua");
+  lines.push("");
+  lines.push("--- NATIVE LIBS (.so) ---");
+  lines.push(libs.length ? libs.join("\\n") : "Koi native lib nahi");
+  lines.push("");
+  lines.push("--- SAMPLE FILES ---");
+  lines.push(zip.entries.slice(0, 25).map(function(e){ return e.name; }).join("\\n"));
+  return lines.join("\\n");
+}
+
+/* ================= TOOL BOX CHAT ================= */
+async function sendTool(){
+  if(!el.toolInput) return;
+  var q = el.toolInput.value.trim();
+  if(!q && !toolContext) return;
+
+  var userMsg = q || "Is analyzed APK ka solution do";
+  toolChat.push({ role:"user", text:userMsg });
+  renderToolMessages();
+  el.toolInput.value = "";
+
+  var tb = makeBubble(el.toolMessages, "ai");
+  if(tb) tb.classList.add("typing");
+
+  var sys = PERSONA +
+    "\\n\\nCRACK-TOOL MODE. APK/LIB analysis report:\\n" +
+    (toolContext || "[koi file analyze nahi hui]") +
+    "\\nAgar APK me password/packer hai to EXACT steps do: jadx-gui decompile, apktool d/b, smali edit, apksigner sign commands — copy-paste ready ho.";
+
+  var convo = toolChat.slice(-6).map(function(m){
+    return (m.role === "user" ? "USER: " : "AI: ") + (m.text || "");
+  }).join("\\n");
+
+  try{
+    if(!apiKey) throw new Error("Pehle Settings me API Key daalo!");
+    var r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
+      method:"POST", headers:{ "Content-Type":"application/json" },
       body: JSON.stringify({
-        system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents,
-        generationConfig: { temperature: 0.8, maxOutputTokens: 2048 }
+        system_instruction:{ parts:[{ text:sys }] },
+        contents:[{ role:"user", parts:[{ text:"CONVERSATION:\\n" + convo + "\\n\\nAb AI ke roop me jawab do." }] }]
       })
     });
-    const data = await res.json();
-    if (!res.ok || data.error) throw new Error(data.error?.message || `HTTP ${res.status}`);
-    return data.candidates?.[0]?.content?.parts?.[0]?.text
-         || "Sorry yaar, jawab nahi ban paya. Dobara pucho 🙏";
-  } catch (err) {
-    return "⚠️ Connection problem: " + err.message +
-           "\n\n(app.js mein CONFIG.apiKey check karo)";
-  } finally {
-    typing.classList.add("hidden");
+    var data = await r.json().catch(function(){ return null; });
+    if(!r.ok) throw new Error("API " + r.status + ": " + ((data && data.error && data.error.message) || "?"));
+    var cand = data && data.candidates && data.candidates[0];
+    var txt = (cand && cand.content && cand.content.parts)
+      ? cand.content.parts.map(function(p){ return p.text || ""; }).join("") : "";
+    if(!txt.trim()) throw new Error("Empty AI response");
+    if(tb){ tb.classList.remove("typing"); tb.textContent = txt.trim(); }
+    toolChat.push({ role:"model", text:txt.trim() });
+  }catch(e){
+    if(tb){ tb.classList.remove("typing"); tb.textContent = "⚠️ " + (e && e.message ? e.message : String(e)); }
   }
+  saveState();
 }
 
-async function sendMessage() {
-  const text = userInput.value.trim();
-  if (!text) return;
-  const welcome = document.querySelector(".welcome");
-  if (welcome) welcome.style.display = "none";
-  addMessage(text, "user");
-  chatHistory.push({ role: "user", text });
-  userInput.value = "";
-  userInput.style.height = "auto";
-  switchTab("chat");
-  const reply = await getRAMReply(text);
-  addMessage(reply, "bot");
-  chatHistory.push({ role: "bot", text: reply });
-  saveHistory();
-}
-
-sendBtn.addEventListener("click", sendMessage);
-userInput.addEventListener("keydown", e => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
-});
-userInput.addEventListener("input", () => {
-  userInput.style.height = "auto";
-  userInput.style.height = Math.min(userInput.scrollHeight, 110) + "px";
-});
-clearBtn.addEventListener("click", () => {
-  chatHistory = [];
-  localStorage.removeItem("ramgpt_history");
-  location.reload();
-});
-window.addEventListener("load", () => {
-  if (chatHistory.length) {
-    const welcome = document.querySelector(".welcome");
-    if (welcome) welcome.style.display = "none";
-    chatHistory.forEach(m => addMessage(m.text, m.role));
+/* ================= LIB CRACK AI: EXTRACT ================= */
+async function inflateRawU8(u8){
+  if(typeof DecompressionStream === "undefined"){
+    throw new Error("Browser DecompressionStream support nahi karta. Chrome/Firefox latest use karo.");
   }
-});
-
-// ======================================================
-//                VOICE INPUT (MIC)
-// ======================================================
-const micBtn = document.getElementById("micBtn");
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-if (SR) {
-  const rec = new SR();
-  rec.lang = "hi-IN";
-  rec.interimResults = true;
-  rec.continuous = false;
-  let listening = false;
-
-  micBtn.addEventListener("click", () => {
-    try { listening ? rec.stop() : rec.start(); }
-    catch (error) { alert("Voice input start nahi ho paya: " + error.message); }
-  });
-  rec.onstart = () => { listening = true; micBtn.classList.add("listening"); userInput.placeholder = "🎙️ Sun raha hun... bolo!"; };
-  rec.onresult = e => { userInput.value = Array.from(e.results).map(r => r[0].transcript).join(""); };
-  rec.onend = () => {
-    listening = false;
-    micBtn.classList.remove("listening");
-    userInput.placeholder = "Likho ya bolo... (Enter = Send)";
-    if (userInput.value.trim()) sendMessage();
-  };
-  rec.onerror = ev => {
-    listening = false; micBtn.classList.remove("listening");
-    if (ev.error === "not-allowed") alert("Mic ki permission do browser mein 🙏");
-  };
-} else {
-  micBtn.style.display = "none";
+  var ds = new DecompressionStream("deflate-raw");
+  var stream = new Blob([u8]).stream().pipeThrough(ds);
+  var ab = await new Response(stream).arrayBuffer();
+  return new Uint8Array(ab);
 }
 
-// ======================================================
-//              TABS / NAVIGATION
-// ======================================================
-toolBtn.addEventListener("click", () => tabBar.classList.toggle("hidden"));
-
-function switchTab(name) {
-  document.querySelectorAll(".tab").forEach(t =>
-    t.classList.toggle("active", t.dataset.tab === name));
-  document.querySelectorAll(".page").forEach(p =>
-    p.classList.toggle("active", p.id === "page-" + name));
+async function extractEntryData(buf, entry){
+  if(!entry) throw new Error("Invalid entry");
+  var u8 = new Uint8Array(buf);
+  var dv = new DataView(buf);
+  var p = entry.localOff;
+  if(p + 30 > u8.length) throw new Error("Local header corrupt");
+  if(dv.getUint32(p, true) !== 0x04034b50) throw new Error("Local header signature galat");
+  var nameLen = dv.getUint16(p + 26, true);
+  var extraLen = dv.getUint16(p + 28, true);
+  var dataStart = p + 30 + nameLen + extraLen;
+  var dataEnd = dataStart + entry.compSize;
+  if(dataEnd > u8.length) throw new Error("Entry data range galat");
+  var raw = u8.subarray(dataStart, dataEnd);
+  if(entry.method === 0) return raw;
+  if(entry.method === 8) return await inflateRawU8(raw);
+  throw new Error("Unknown compression method: " + entry.method);
 }
 
-document.querySelectorAll(".tab").forEach(tab =>
-  tab.addEventListener("click", () => switchTab(tab.dataset.tab)));
-
-// ======================================================
-//                CODE RUNNER
-// ======================================================
-const codeLang   = document.getElementById("codeLang");
-const codeArea   = document.getElementById("codeArea");
-const runBtn     = document.getElementById("runBtn");
-const frame      = document.getElementById("previewFrame");
-const consoleOut = document.getElementById("consoleOut");
-
-codeArea.value = `<!-- Yahan HTML likho aur Run dabao -->
-<h1 style="font-family:sans-serif;color:#ff9800">🕉️ RAM GPT Code Runner</h1>
-<button onclick="alert('Chal gaya bhai!')">Click Me</button>`;
-
-runBtn.addEventListener("click", () => {
-  const code = codeArea.value;
-  if (codeLang.value === "web") {
-    consoleOut.classList.add("hidden");
-    frame.classList.remove("hidden");
-    frame.srcdoc = code;
-  } else if (codeLang.value === "js") {
-    frame.classList.add("hidden");
-    consoleOut.classList.remove("hidden");
-    let out = "";
-    const fakeConsole = { log: (...a) => out += a.join(" ") + "\n" };
-    try {
-      const fn = new Function("console", code);
-      fn(fakeConsole);
-      consoleOut.textContent = out || "(Run ho gaya, koi output nahi)";
-    } catch (err) {
-      consoleOut.textContent = "❌ Error:\n" + err.message;
+function extractStrings(u8, maxStrings){
+  var limit = Math.min(u8.length, SCAN_LIMIT);
+  var out = [];
+  var cur = "";
+  for(var i = 0; i < limit; i++){
+    var b = u8[i];
+    if(b >= 0x20 && b < 0x7F){
+      if(cur.length < 200) cur += String.fromCharCode(b);
+    } else {
+      if(cur.length >= 5) out.push(cur);
+      cur = "";
+      if(out.length >= maxStrings) break;
     }
-  } else {
-    frame.classList.add("hidden");
-    consoleOut.classList.remove("hidden");
-    consoleOut.textContent =
-      "🐍 Python/C++ browser mein direct nahi chalte.\n" +
-      "Options:\n" +
-      "1. PC par install karke chalao (python file.py)\n" +
-      "2. Online IDE: programiz.com, replit.com\n" +
-      "3. RAM GPT chat mein code paste karo - main explain karke sudhaar dunga!";
   }
-});
-
-// ======================================================
-//                PHOTO EDITOR
-// ======================================================
-const imgUpload     = document.getElementById("imgUpload");
-const editCanvas    = document.getElementById("editCanvas");
-const brightRange   = document.getElementById("brightRange");
-const contrastRange = document.getElementById("contrastRange");
-const satRange      = document.getElementById("satRange");
-const blurRange     = document.getElementById("blurRange");
-const downloadImg   = document.getElementById("downloadImg");
-
-let currentFilter = "none";
-let originalImage = null;
-
-const FILTERS = {
-  none:     "",
-  grayscale:"grayscale(1)",
-  sepia:    "sepia(0.9)",
-  invert:   "invert(1)",
-  vintage:  "sepia(0.5) contrast(1.1) saturate(1.2)"
-};
-
-imgUpload.addEventListener("change", e => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = ev => {
-    originalImage = new Image();
-    originalImage.onload = () => drawEdited();
-    originalImage.src = ev.target.result;
-  };
-  reader.readAsDataURL(file);
-});
-
-function drawEdited() {
-  if (!originalImage) return;
-  const maxW = 420;
-  const scale = Math.min(maxW / originalImage.width, 1);
-  editCanvas.width  = originalImage.width * scale;
-  editCanvas.height = originalImage.height * scale;
-  const ctx = editCanvas.getContext("2d");
-  const css = [
-    FILTERS[currentFilter],
-    `brightness(${brightRange.value}%)`,
-    `contrast(${contrastRange.value}%)`,
-    `saturate(${satRange.value}%)`,
-    `blur(${blurRange.value}px)`
-  ].filter(Boolean).join(" ");
-  ctx.filter = css;
-  ctx.drawImage(originalImage, 0, 0, editCanvas.width, editCanvas.height);
-  ctx.filter = "none";
+  if(cur.length >= 5 && out.length < maxStrings) out.push(cur);
+  return out;
 }
 
-[brightRange, contrastRange, satRange, blurRange].forEach(r =>
-  r.addEventListener("input", drawEdited));
+function categorizeStrings(strs){
+  var jni = [], cpp = [], interesting = [], general = [];
+  strs.forEach(function(s){
+    if(/^Java_/.test(s)) jni.push(s);
+    else if(/^_Z/.test(s) || s.indexOf("::") > -1) cpp.push(s);
+    else if(/http|\\/data\\/|\\.json|\\.lua|\\.ini|token|secret|license|key|hook|offset|il2cpp|unity|mono|GameAssembly|global-metadata|coin|gold|gem|money|level|damage|unlock/i.test(s)) interesting.push(s);
+    else general.push(s);
+  });
+  return { jni:jni, cpp:cpp, interesting:interesting, general:general };
+}
 
-document.querySelectorAll(".edit-filters button").forEach(btn =>
-  btn.addEventListener("click", () => {
-    if (btn.closest("#vidFilters")) return; // video filters alag handler
-    currentFilter = btn.dataset.filter;
-    document.querySelectorAll(".edit-filters button").forEach(b => b.classList.remove("hot"));
-    btn.classList.add("hot");
-    drawEdited();
-  }));
+function buildLibReport(libName, byteCount, cat, truncated){
+  var L = [];
+  L.push("TARGET LIB: " + libName);
+  L.push("SCANNED BYTES: " + (byteCount/1024).toFixed(0) + " KB" + (truncated ? " (first 8MB)" : ""));
+  L.push("");
+  L.push("=== JNI EXPORTS (Java_ methods) ===");
+  L.push(cat.jni.length ? cat.jni.slice(0, 40).join("\\n") : "(none)");
+  L.push("");
+  L.push("=== C++ MANGLED / NAMESPACED SYMBOLS ===");
+  L.push(cat.cpp.length ? cat.cpp.slice(0, 40).join("\\n") : "(none)");
+  L.push("");
+  L.push("=== INTERESTING STRINGS (paths/keys/game-data) ===");
+  L.push(cat.interesting.length ? cat.interesting.slice(0, 60).join("\\n") : "(none)");
+  L.push("");
+  L.push("=== OTHER STRINGS (sample) ===");
+  L.push(cat.general.slice(0, 50).join("\\n"));
+  return L.join("\\n");
+}
 
-downloadImg.addEventListener("click", () => {
-  if (!editCanvas.width) { alert("Pehle photo upload karo 🙏"); return; }
-  const link = document.createElement("a");
-  link.download = "ramgpt-edited.png";
-  link.href = editCanvas.toDataURL("image/png");
-  link.click();
-});
+function crackSetStatus(s){
+  if(cEl.status) cEl.status.textContent = s || "";
+}
+function crackShowReport(text){
+  if(cEl.report) cEl.report.textContent = text;
+}
 
-// ======================================================
-//             MEDIA LAB (AUDIO + VIDEO)
-// ======================================================
-const mediaUpload = document.getElementById("mediaUpload");
-const vidPlayer   = document.getElementById("vidPlayer");
-const audPlayer   = document.getElementById("audPlayer");
-const speedSel    = document.getElementById("speedSel");
-const volRange    = document.getElementById("volRange");
-const snapshotBtn = document.getElementById("snapshotBtn");
-const recordBtn   = document.getElementById("recordBtn");
-const snapCanvas  = document.getElementById("snapCanvas");
-const recStatus   = document.getElementById("recStatus");
+function extractAndReport(libName, u8){
+  var strings = extractStrings(u8, 1200);
+  var cat = categorizeStrings(strings);
+  var rep = buildLibReport(libName, u8.length, cat, u8.length > SCAN_LIMIT);
+  crackContext = rep;
+  crackShowReport(rep);
+  return strings.length;
+}
 
-let mediaRecorder = null;
-let recChunks = [];
+async function analyzeCrackFile(file){
+  if(!file) return;
+  crackContext = "";
+  crackSetStatus("");
+  crackShowReport("⏳ Reading " + file.name + " ...");
+  try{
+    var buf = await file.arrayBuffer();
 
-// --- File load ---
-mediaUpload.addEventListener("change", e => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const url = URL.createObjectURL(file);
-  if (file.type.startsWith("video")) {
-    vidPlayer.src = url;
-    vidPlayer.classList.remove("hidden");
-    audPlayer.classList.add("hidden");
-  } else {
-    audPlayer.src = url;
-    audPlayer.classList.remove("hidden");
-    vidPlayer.classList.add("hidden");
+    /* Direct .so / .dex file */
+    if(/\\.(so|dex)$/i.test(file.name)){
+      var u8direct = new Uint8Array(buf);
+      var cnt = extractAndReport(file.name, u8direct);
+      crackSetStatus("✅ " + cnt + " strings nikali — ab niche AI se pucho!");
+      return;
+    }
+
+    /* APK / ZIP */
+    var zip = parseZipCentral(buf);
+    if(zip.error) throw new Error(zip.error);
+
+    var targets = zip.entries.filter(function(e){ return /\\.(so|dex)$/i.test(e.name); });
+    if(targets.length === 0) throw new Error("APK me koi .so/.dex nahi mila (packer-protected ho sakta hai)");
+
+    if(cEl.select){
+      cEl.select.innerHTML = "";
+      cEl.select.classList.remove("hidden");
+      targets.forEach(function(e){
+        var o = document.createElement("option");
+        o.value = e.name;
+        o.textContent = e.name + "  (" + (e.compSize/1024).toFixed(0) + " KB)";
+        cEl.select.appendChild(o);
+      });
+      cEl.select.onchange = async function(){
+        var chosen = null;
+        for(var i=0;i<targets.length;i++){
+          if(targets[i].name === cEl.select.value){ chosen = targets[i]; break; }
+        }
+        if(!chosen) return;
+        try{
+          crackSetStatus("🔓 Decompressing " + chosen.name + " ...");
+          var u8sel = await extractEntryData(buf, chosen);
+          var cntSel = extractAndReport(chosen.name, u8sel);
+          crackSetStatus("✅ " + cntSel + " strings/code symbols nikale! Ab AI se pucho 👇");
+        }catch(ex){
+          crackSetStatus("❌ Extract fail: " + (ex && ex.message ? ex.message : ex));
+        }
+      };
+    }
+
+    crackShowReport(
+      "✅ " + zip.entries.length + " entries mile\\n" +
+      targets.length + " LIB/DEX targets — dropdown se select karo:\\n" +
+      targets.slice(0, 15).map(function(e){ return " • " + e.name; }).join("\\n")
+    );
+
+    /* First target auto-extract */
+    if(targets[0]){
+      crackSetStatus("🔓 Auto-extracting pehli lib ...");
+      try{
+        var u8first = await extractEntryData(buf, targets[0]);
+        var cntFirst = extractAndReport(targets[0].name, u8first);
+        crackSetStatus("✅ " + cntFirst + " strings nikali (" + targets[0].name + ") — aur libs dropdown se choose karo!");
+      }catch(exFirst){
+        crackSetStatus("⚠️ Pehli lib extract nahi hui: " + (exFirst && exFirst.message ? exFirst.message : exFirst));
+      }
+    }
+  }catch(err){
+    crackShowReport("❌ " + (err && err.message ? err.message : String(err)));
+    crackSetStatus("");
   }
-});
+}
 
-// --- Speed + Volume (dono players par) ---
-speedSel.addEventListener("change", () => {
-  vidPlayer.playbackRate = parseFloat(speedSel.value);
-  audPlayer.playbackRate = parseFloat(speedSel.value);
-});
-volRange.addEventListener("input", () => {
-  vidPlayer.volume = volRange.value / 100;
-  audPlayer.volume = volRange.value / 100;
-});
+/* ================= LIB CRACK AI CHAT ================= */
+let crackBusy = false;
 
-// --- Video Filters ---
-document.querySelectorAll("#vidFilters button").forEach(btn =>
-  btn.addEventListener("click", () => {
-    document.querySelectorAll("#vidFilters button").forEach(b => b.classList.remove("hot"));
-    btn.classList.add("hot");
-    vidPlayer.style.filter = btn.dataset.vf === "none" ? "" : btn.dataset.vf;
-  }));
+async function sendCrack(){
+  if(crackBusy || !cEl.input) return;
+  var q = cEl.input.value.trim();
+  if(!q) return;
 
-// --- Video se Photo (Snapshot) ---
-snapshotBtn.addEventListener("click", () => {
-  if (!vidPlayer.videoWidth) { alert("Pehle video upload karo 🙏"); return; }
-  snapCanvas.width  = vidPlayer.videoWidth;
-  snapCanvas.height = vidPlayer.videoHeight;
-  const ctx = snapCanvas.getContext("2d");
-  ctx.filter = vidPlayer.style.filter || "none";
-  ctx.drawImage(vidPlayer, 0, 0);
-  ctx.filter = "none";
-  snapCanvas.classList.remove("hidden");
-  const link = document.createElement("a");
-  link.download = "ramgpt-snapshot.png";
-  link.href = snapCanvas.toDataURL("image/png");
-  link.click();
-});
+  crackChat.push({ role:"user", text:q });
+  renderCrackMessages();
+  cEl.input.value = "";
 
-// --- Mic Recording ---
-recordBtn.addEventListener("click", async () => {
-  if (mediaRecorder && mediaRecorder.state === "recording") {
-    mediaRecorder.stop();
-    return;
+  var tb = makeBubble(cEl.messages, "ai");
+  if(tb) tb.classList.add("typing");
+  crackBusy = true;
+
+  var convo = crackChat.slice(-8).map(function(m){
+    return (m.role === "user" ? "USER: " : "AI: ") + (m.text || "");
+  }).join("\\n");
+
+  try{
+    if(!apiKey) throw new Error("Pehle main app ki Settings me API Key daalo!");
+    var prompt = "=== EXTRACTED DATA FROM LIB ===\\n" +
+      (crackContext || "[koi file analyze nahi hui — pehle APK/.so upload karo]") +
+      "\\n\\n=== CONVERSATION ===\\n" + convo +
+      "\\n\\nAb crack-engineer banke final jawab do:";
+
+    var r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
+      method:"POST", headers:{ "Content-Type":"application/json" },
+      body: JSON.stringify({
+        system_instruction:{ parts:[{ text:CRACK_PERSONA }] },
+        contents:[{ role:"user", parts:[{ text:prompt }] }]
+      })
+    });
+    var data = await r.json().catch(function(){ return null; });
+    if(!r.ok) throw new Error("API " + r.status + ": " + ((data && data.error && data.error.message) || "?"));
+    var cand = data && data.candidates && data.candidates[0];
+    var txt = (cand && cand.content && cand.content.parts)
+      ? cand.content.parts.map(function(p){ return p.text || ""; }).join("") : "";
+    if(!txt.trim()) throw new Error("Empty AI response");
+    if(tb){ tb.classList.remove("typing"); tb.textContent = txt.trim(); }
+    crackChat.push({ role:"model", text:txt.trim() });
+  }catch(e){
+    if(tb){ tb.classList.remove("typing"); tb.textContent = "⚠️ " + (e && e.message ? e.message : String(e)); }
   }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    mediaRecorder = new MediaRecorder(stream);
-    recChunks = [];
-    mediaRecorder.ondataavailable = e => recChunks.push(e.data);
-    mediaRecorder.onstop = () => {
-      const blob = new Blob(recChunks, { type: "audio/webm" });
-      const url = URL.createObjectURL(blob);
-      audPlayer.src = url;
-      audPlayer.classList.remove("hidden");
-      vidPlayer.classList.add("hidden");
-      stream.getTracks().forEach(t => t.stop());
-      const link = document.createElement("a");
-      link.download = "ramgpt-recording.webm";
-      link.href = url;
-      link.click();
-      recStatus.classList.add("hidden");
-      recordBtn.textContent = "🎙️ Recording Start";
-      recordBtn.classList.remove("active");
-    };
-    mediaRecorder.start();
-    recStatus.classList.remove("hidden");
-    recordBtn.textContent = "⏹️ Recording Stop";
-    recordBtn.classList.add("active");
-  } catch (err) {
-    alert("Mic permission do browser mein 🙏 (" + err.message + ")");
-  }
-});
+  crackBusy = false;
+  if(cEl.messages) cEl.messages.scrollTop = cEl.messages.scrollHeight;
+  saveState();
+}
 
-// Init
-switchTab("chat");
+/* ================= INIT ================= */
+function initApp(){
+  loadState();
+  apiKey = safeGet(LS.key);
+  if(!apiKey && el.settingsModal) el.settingsModal.classList.remove("hidden");
+  renderHistory();
+  renderToolMessages();
+  renderCrackMessages();
+  ensureNewChat();
+  bindAllEvents();
+  startIdleWatcher();
+}
 
-// ======================================================
-//             APK / ZIP STRUCTURE ANALYZER
-//  Merged from the original server.js feature.
-// ======================================================
-const apkFileInput = document.getElementById("apkFile");
-const apkResult = document.getElementById("apkResult");
-apkFileInput.addEventListener("change", async (event) => {
-  const file = event.target.files && event.target.files[0];
-  if (!file) return;
-  apkResult.textContent = "🔍 Analyzing " + file.name + "...";
-  try {
-    if (!window.JSZip) throw new Error("Archive library load nahi hui. Internet connection check karein.");
-    const zip = await JSZip.loadAsync(file);
-    const names = Object.keys(zip.files).filter(name => !zip.files[name].dir);
-    let out = `📦 File: ${file.name}\n📊 Total files: ${names.length}\n`;
-    const libs = names.filter(name => name.toLowerCase().endsWith(".so"));
-    if (libs.length) out += `\n🔧 Native Libs (.so):\n${libs.slice(0, 30).map(name => "  " + name).join("\n")}\n`;
-    const dex = names.filter(name => /(^|\/)classes(\d*)\.dex$/i.test(name));
-    out += `\n📄 DEX: ${dex.join(", ") || "none"}\n`;
-    const assets = names.filter(name => name.startsWith("assets/")).length;
-    out += `📁 Assets: ${assets} files\n`;
-    const il2cpp = names.some(name => name.toLowerCase().includes("libil2cpp"));
-    const unity = names.some(name => name.toLowerCase().includes("unity"));
-    out += `\n🎮 Engine: ${il2cpp ? "Unity (Il2Cpp)" : unity ? "Unity" : "Native/Other"}\n`;
-    const manifest = names.find(name => name.toLowerCase() === "androidmanifest.xml");
-    out += `📜 AndroidManifest.xml: ${manifest ? "present (binary XML; decode separately)" : "not found"}\n`;
-    apkResult.textContent = out;
-  } catch (error) {
-    apkResult.textContent = "❌ APK/ZIP analyze nahi ho paya: " + error.message;
+/* ================= EVENTS ================= */
+function bindAllEvents(){
+
+  /* --- Sidebar --- */
+  if(el.menuBtn) el.menuBtn.onclick = function(){
+    if(el.sidebar) el.sidebar.classList.toggle("open");
+    if(el.sideOverlay) el.sideOverlay.classList.toggle("show");
+  };
+  if(el.closeSide) el.closeSide.onclick = function(){
+    if(el.sidebar) el.sidebar.classList.remove("open");
+    if(el.sideOverlay) el.sideOverlay.classList.remove("show");
+  };
+  if(el.sideOverlay) el.sideOverlay.onclick = function(){
+    if(el.sidebar) el.sidebar.classList.remove("open");
+    if(el.sideOverlay) el.sideOverlay.classList.remove("show");
+  };
+  if(el.newChatBtn) el.newChatBtn.onclick = ensureNewChat;
+  if(el.clearAllBtn) el.clearAllBtn.onclick = deleteAllHistory;
+
+  /* --- Main input --- */
+  if(el.sendBtn) el.sendBtn.onclick = sendMain;
+  if(el.userInput){
+    el.userInput.addEventListener("keydown", function(e){
+      if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); sendMain(); }
+    });
+    el.userInput.addEventListener("input", function(){
+      el.userInput.style.height = "auto";
+      el.userInput.style.height = Math.min(el.userInput.scrollHeight, 140) + "px";
+    });
   }
-});
+
+  /* --- Plus menu --- */
+  if(el.plusBtn) el.plusBtn.onclick = function(e){
+    e.stopPropagation();
+    if(el.plusMenu) el.plusMenu.classList.toggle("hidden");
+  };
+  document.addEventListener("click", function(e){
+    if(el.plusMenu && !el.plusMenu.contains(e.target) && e.target !== el.plusBtn){
+      el.plusMenu.classList.add("hidden");
+    }
+  });
+  if(el.plusMenu){
+    var pbtns = el.plusMenu.querySelectorAll("button");
+    for(var pi = 0; pi < pbtns.length; pi++){
+      pbtns[pi].onclick = function(){
+        var t = this.getAttribute("data-type");
+        if(el.plusMenu) el.plusMenu.classList.add("hidden");
+        if(t === "photo" && el.filePhoto) el.filePhoto.click();
+        else if(t === "video" && el.fileVideo) el.fileVideo.click();
+        else if(el.fileAny) el.fileAny.click();
+      };
+    }
+  }
+  [el.filePhoto, el.fileAny, el.fileVideo].forEach(function(inp){
+    if(inp) inp.onchange = function(){ handlePick(inp.files); };
+  });
+
+  /* --- Voice assistant --- */
+  if(el.assistantToggle) el.assistantToggle.onclick = assistantIntro;
+
+  /* --- Tool modal --- */
+  if(el.toolBtn) el.toolBtn.onclick = function(){
+    if(el.toolModal) el.toolModal.classList.remove("hidden");
+    renderToolMessages();
+  };
+  if(el.toolClose) el.toolClose.onclick = function(){
+    if(el.toolModal) el.toolModal.classList.add("hidden");
+  };
+  if(el.toolSend) el.toolSend.onclick = sendTool;
+  if(el.toolInput) el.toolInput.addEventListener("keydown", function(e){
+    if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); sendTool(); }
+  });
+  if(el.toolFile) el.toolFile.onchange = async function(){
+    var f = el.toolFile.files && el.toolFile.files[0];
+    if(!f) return;
+    if(el.fileReport) el.fileReport.textContent = "⏳ Analyzing " + f.name + " ...";
+    try{
+      var buf = await f.arrayBuffer();
+      var zip = parseZipCentral(buf);
+      if(zip.error){
+        if(el.fileReport) el.fileReport.textContent = "❌ " + zip.error;
+        toolContext = "FILE: " + f.name + " SIZE: " + f.size + " bytes. Parse error: " + zip.error;
+      } else {
+        toolContext = buildApkReport(f.name, f.size, zip);
+        if(el.fileReport) el.fileReport.textContent = "✅ Analysis complete — ab niche pucho!";
+      }
+    }catch(err){
+      if(el.fileReport) el.fileReport.textContent = "❌ Read fail: " + (err && err.message ? err.message : err);
+    }
+  };
+
+  /* --- LIB Crack AI --- */
+  if(cEl.openBtn !== undefined && el.crackOpenBtn) el.crackOpenBtn.onclick = function(e){
+    e.stopPropagation();
+    if(el.toolModal) el.toolModal.classList.add("hidden"); /* tool box band, crack modal kholo */
+    if(cEl.modal) cEl.modal.classList.remove("hidden");
+    renderCrackMessages();
+  };
+  if(cEl.close) cEl.close.onclick = function(){
+    if(cEl.modal) cEl.modal.classList.add("hidden");
+  };
+  if(cEl.file) cEl.file.onchange = function(){
+    var f = cEl.file.files && cEl.file.files[0];
+    if(f) analyzeCrackFile(f);
+  };
+  if(cEl.send) cEl.send.onclick = sendCrack;
+  if(cEl.input) cEl.input.addEventListener("keydown", function(e){
+    if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); sendCrack(); }
+  });
+  if(cEl.input) cEl.input.addEventListener("input", function(){
+    cEl.input.style.height = "auto";
+    cEl.input.style.height = Math.min(cEl.input.scrollHeight, 140) + "px";
+  });
+
+  /* --- Settings / API key --- */
+  if(el.saveKeyBtn) el.saveKeyBtn.onclick = function(){
+    var v = ((el.apiKeyInput && el.apiKeyInput.value) || "").trim();
+    if(!v){ alert("Key khali hai!"); return; }
+    apiKey = v;
+    safeSet(LS.key, v);
+    if(el.settingsModal) el.settingsModal.classList.add("hidden");
+    assistantIntro();
+  };
+}
+
+/* ================= GO! ================= */
+initApp();
+console.log("[RAM-AI] Fully loaded ✔ (Main + ToolBox + LIB Crack AI)");
