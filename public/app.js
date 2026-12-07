@@ -42,6 +42,7 @@ let toolContext = "";
 let crackChat = [];
 let crackContext = "";
 let idleTimer = null;
+let awaySince = null;
 let kbShift = false;
 
 /* ================= DOM ================= */
@@ -205,6 +206,7 @@ function renderHistory(){
 function renderMainMessages(){
   if(!ui.messages || !ui.welcome) return;
   const c = currentChat();
+  const fresh = ui.messages.querySelector(".welcome-holder");
 
   /* purane bubbles hatao (welcome ko bachao) */
   Array.from(ui.messages.children).forEach(function(child){
@@ -324,23 +326,38 @@ async function sendMain(){
   saveState(); renderHistory();
 }
 
-/* ================= IDLE AUTO-ARCHIVE ================= */
+/* ================= AWAY / 1-MINUTE WATCHER ================= */
 function touchActivity(){
   const c = currentChat();
   if(c) c.lastActive = Date.now();
 }
 function startIdleWatcher(){
-  ["click","keydown","touchstart"].forEach(function(ev){
+  ["click","keydown","touchstart","input"].forEach(function(ev){
     document.addEventListener(ev, touchActivity, { passive: true });
   });
-  if(idleTimer) clearInterval(idleTimer);
-  idleTimer = setInterval(function(){
+
+  document.addEventListener("visibilitychange", function(){
     const c = currentChat();
-    if(c && c.messages && c.messages.length > 0 && (Date.now() - c.lastActive) > IDLE_MS){
-      currentId = null;
-      ensureNewChat();
+    if(document.hidden){
+      awaySince = Date.now();
+      if(c) saveState();
+    } else {
+      const awayTime = awaySince ? (Date.now() - awaySince) : 0;
+      awaySince = null;
+      if(awayTime > IDLE_MS && c && c.messages && c.messages.length > 0){
+        saveState();
+        currentId = null;
+        ensureNewChat();
+      } else if(c){
+        c.lastActive = Date.now();
+      }
     }
-  }, 15000);
+  });
+
+  if(idleTimer){
+    clearInterval(idleTimer);
+    idleTimer = null;
+  }
 }
 
 /* ================= VOICE ================= */
@@ -352,6 +369,31 @@ function speakText(text){
     u.lang = "hi-IN"; u.rate = 1.02;
     window.speechSynthesis.speak(u);
   }catch(e){}
+}
+
+function getLastAiText(){
+  const c = currentChat();
+  if(!c || !Array.isArray(c.messages)) return "";
+  for(let i = c.messages.length - 1; i >= 0; i--){
+    const m = c.messages[i];
+    if(m && (m.role === "model" || m.role === "ai")){
+      const txt = (m.parts || [])
+        .map(function(p){ return p && typeof p.text === "string" ? p.text : ""; })
+        .join("\n")
+        .trim();
+      if(txt) return txt;
+    }
+  }
+  return "";
+}
+
+function speakLastReplyOrIntro(){
+  const lastReply = getLastAiText();
+  if(lastReply){
+    speakText(lastReply);
+  } else {
+    assistantIntro();
+  }
 }
 
 function assistantIntro(){
@@ -849,7 +891,7 @@ function bindEvents(){
   }
 
   /* --- Voice assistant --- */
-  if(ui.assistantToggle) ui.assistantToggle.addEventListener("click", assistantIntro);
+  if(ui.assistantToggle) ui.assistantToggle.addEventListener("click", speakLastReplyOrIntro);
 
   /* --- Tool modal --- */
   if(ui.toolBtn) ui.toolBtn.addEventListener("click", function(){
