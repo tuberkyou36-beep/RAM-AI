@@ -1,27 +1,48 @@
-// RAM GPT local static web server. Original server.js is retained unchanged.
-const http = require('http');
-const fs = require('fs');
+// server.js - Express server (local + Render/deploy ke liye)
 const path = require('path');
-const root = path.join(__dirname, 'public');
-const port = Number(process.env.PORT || 3000);
-const mime = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml',
-  '.webp': 'image/webp', '.ico': 'image/x-icon'
-};
-http.createServer((req, res) => {
-  let pathname;
-  try { pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
-  catch { res.writeHead(400); return res.end('Bad request'); }
-  if (pathname === '/') pathname = '/index.html';
-  const filePath = path.resolve(root, '.' + pathname);
-  if (!filePath.startsWith(root + path.sep) && filePath !== root) {
-    res.writeHead(403); return res.end('Forbidden');
+
+let express;
+try { express = require('express'); }
+catch (e) {
+  console.log('[INFO] Express missing. Terminal me chalao: npm install');
+  process.exit(1);
+}
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.use(express.json({ limit: '10mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+
+// Health check
+app.get('/api/health', function(req, res) {
+  res.json({ status: 'ok', app: 'RAM-AI', time: new Date().toISOString() });
+});
+
+// Optional server-side Gemini proxy (env me GEMINI_API_KEY ho to chalega)
+app.post('/api/chat', async function(req, res) {
+  try {
+    const key = process.env.GEMINI_API_KEY || '';
+    const body = req.body || {};
+    if (!key) return res.status(400).json({ error: 'Server key nahi hai. Browser me apni key daalo.' });
+    if (!body.contents || !Array.isArray(body.contents)) return res.status(400).json({ error: 'Invalid request' });
+
+    const payload = { contents: body.contents };
+    if (body.system_instruction) payload.system_instruction = body.system_instruction;
+
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + (body.model || 'gemini-2.0-flash') + ':generateContent?key=' + key, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await r.json().catch(function() { return null; });
+    if (!r.ok || !data) return res.status(r.status || 500).json({ error: 'Gemini error', detail: data });
+    return res.json(data);
+  } catch (err) {
+    return res.status(500).json({ error: 'Server fail', detail: err && err.message ? err.message : String(err) });
   }
-  fs.readFile(filePath, (err, data) => {
-    if (err) { res.writeHead(err.code === 'ENOENT' ? 404 : 500); return res.end('File not found'); }
-    res.writeHead(200, { 'Content-Type': mime[path.extname(filePath).toLowerCase()] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
-    res.end(data);
-  });
-}).listen(port, '0.0.0.0', () => console.log(`RAM GPT running at http://localhost:${port}`));
+});
+
+app.listen(PORT, function() {
+  console.log('RAM-AI live on http://localhost:' + PORT);
+});
