@@ -8,7 +8,11 @@
 function gbi(id){ return document.getElementById(id) || null; }
 
 /* ================= CONFIG ================= */
-const MODEL = "gemini-3.8-flash";
+const MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.8-flash-lite",
+  "gemini-2.5-flash"
+];
 const LS_KEY = "ramai_gemini_key";
 const LS_CHATS = "ramai_chats";
 const LS_TOOLS = "ramai_tool_history";
@@ -48,6 +52,7 @@ const ui = {};
 function safeGet(k){ try{ return localStorage.getItem(k) || ""; }catch(e){ return ""; } }
 function safeSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){ console.warn("LS fail", e); } }
 function uid(){ return "c" + Date.now() + "_" + Math.floor(Math.random()*9999); }
+function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 
 function saveState(){
   safeSet(LS_CHATS, JSON.stringify(chats));
@@ -66,26 +71,50 @@ function loadState(){
 /* ================= GEMINI CORE CALL ================= */
 async function geminiCall(systemPrompt, contents){
   if(!apiKey) throw new Error("Pehle Settings me Google API Key daalo!");
-  const activeModel = String(MODEL || "gemini-3.8-flash").replace(/^models\//, "").trim() || "gemini-3.8-flash";
-  let r, data;
-  try{
-    r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(activeModel) + ":generateContent?key=" + encodeURIComponent(apiKey), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ system_instruction:{ parts:[{ text:systemPrompt }] }, contents: contents })
-    });
-    data = await r.json().catch(function(){ return null; });
-  }catch(netErr){
-    throw new Error("Network fail: " + (netErr && netErr.message ? netErr.message : netErr));
+  let lastErr = "Unknown error";
+
+  for(let m = 0; m < MODELS.length; m++){
+    const activeModel = MODELS[m];
+    for(let attempt = 1; attempt <= 2; attempt++){
+      let r, data;
+      try{
+        r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(activeModel) + ":generateContent?key=" + encodeURIComponent(apiKey), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ system_instruction:{ parts:[{ text:systemPrompt }] }, contents: contents })
+        });
+        data = await r.json().catch(function(){ return null; });
+      }catch(netErr){
+        lastErr = "Network fail: " + (netErr && netErr.message ? netErr.message : netErr);
+        await sleep(1200 * attempt);
+        continue;
+      }
+
+      if(r.ok){
+        const cand = data && data.candidates && data.candidates[0];
+        const parts = cand && cand.content && cand.content.parts;
+        if(parts && parts.length){
+          return parts.map(function(p){ return p.text || ""; }).join("\n").trim();
+        }
+        lastErr = "Empty AI response";
+        break;
+      }
+
+      const em = (data && data.error && data.error.message) ? data.error.message : "HTTP " + r.status;
+      lastErr = "API Error: " + em;
+
+      if(r.status === 503 || r.status === 429 || /high demand|overloaded|unavailable/i.test(em)){
+        await sleep(1500 * attempt);
+        continue;
+      }
+      if(r.status === 404 || /not found|no longer available/i.test(em)){
+        break;
+      }
+      throw new Error(lastErr);
+    }
   }
-  if(!r.ok){
-    const em = (data && data.error && data.error.message) ? data.error.message : "HTTP " + r.status;
-    throw new Error("API Error: " + em);
-  }
-  const cand = data && data.candidates && data.candidates[0];
-  const parts = cand && cand.content && cand.content.parts;
-  if(!parts || !parts.length) throw new Error("Empty AI response");
-  return parts.map(function(p){ return p.text || ""; }).join("\n").trim();
+
+  throw new Error(lastErr);
 }
 
 /* ================= BUBBLES ================= */
@@ -177,6 +206,7 @@ function renderHistory(){
 function renderMainMessages(){
   if(!ui.messages || !ui.welcome) return;
   const c = currentChat();
+  const fresh = ui.messages.querySelector(".welcome-holder");
 
   /* purane bubbles hatao (welcome ko bachao) */
   Array.from(ui.messages.children).forEach(function(child){
