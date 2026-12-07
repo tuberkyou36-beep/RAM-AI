@@ -1,61 +1,35 @@
 /* =====================================================================
-   RAM-AI — app.js
-   (Main Chat + History + Voice Assistant + Crack Tool Box + LIB Crack AI)
+   RAM-AI — app.js  (FULL LOGIC — sab kuch isi 1 file me)
+   Main Chat + AI Keyboard + History + Voice + ToolBox + LIB Crack AI
    ===================================================================== */
 "use strict";
 
-/* ================= HELPERS ================= */
+/* ================= SHORTCUT ================= */
 function gbi(id){ return document.getElementById(id) || null; }
 
-const el = {
-  menuBtn:gbi("menuBtn"), closeSide:gbi("closeSide"), sidebar:gbi("sidebar"),
-  sideOverlay:gbi("sideOverlay"), newChatBtn:gbi("newChatBtn"), historyList:gbi("historyList"),
-  clearAllBtn:gbi("clearAllBtn"), welcome:gbi("welcome"), messages:gbi("messages"),
-  userInput:gbi("userInput"), sendBtn:gbi("sendBtn"), plusBtn:gbi("plusBtn"), plusMenu:gbi("plusMenu"),
-  attachPreview:gbi("attachPreview"), filePhoto:gbi("filePhoto"), fileAny:gbi("fileAny"),
-  fileVideo:gbi("fileVideo"), assistantToggle:gbi("assistantToggle"),
-  toolBtn:gbi("toolBtn"), toolModal:gbi("toolModal"), toolClose:gbi("toolClose"),
-  toolFile:gbi("toolFile"), fileReport:gbi("fileReport"),
-  toolMessages:gbi("toolMessages"), toolInput:gbi("toolInput"), toolSend:gbi("toolSend"),
-  crackOpenBtn:gbi("crackOpenBtn"),
-  settingsModal:gbi("settingsModal"), apiKeyInput:gbi("apiKeyInput"), saveKeyBtn:gbi("saveKeyBtn")
-};
-
-const cEl = {
-  modal:gbi("crackModal"), close:gbi("crackClose"), file:gbi("crackFile"),
-  select:gbi("crackSelect"), report:gbi("crackReport"), status:gbi("crackStatus"),
-  messages:gbi("crackMessages"), input:gbi("crackInput"), send:gbi("crackSend")
-};
-
-/* Null-check warning (page chalana nahi rokti) */
-Object.keys(el).forEach(function(k){ if(!el[k]) console.warn("[UI Missing]", k); });
-Object.keys(cEl).forEach(function(k){ if(!cEl[k]) console.warn("[CrackTool Missing]", k); });
-
-/* ================= STATE ================= */
-const LS = { key:"ramai_gemini_key", chats:"ramai_chats", tools:"ramai_tool_history", cracks:"ramai_crack_history" };
+/* ================= CONFIG ================= */
 const MODEL = "gemini-2.0-flash";
-const MAX_INLINE = 5 * 1024 * 1024;   /* 5MB inline attachment limit */
-const SCAN_LIMIT = 8 * 1024 * 1024;   /* lib scan limit 8MB */
-const IDLE_MS = 60 * 1000;            /* 1 minute auto-archive */
+const LS_KEY = "ramai_gemini_key";
+const LS_CHATS = "ramai_chats";
+const LS_TOOLS = "ramai_tool_history";
+const LS_CRACKS = "ramai_crack_history";
+const MAX_INLINE = 5 * 1024 * 1024;
+const SCAN_LIMIT = 8 * 1024 * 1024;
+const IDLE_MS = 60 * 1000;
 
 const PERSONA =
 "Tum 'RAM-AI' ho — Ram Bhai ka personal AI assistant. Insano ki feelings samajhte ho, dil se baat karte ho. " +
 "Hamesha seedha, tez aur solid jawab do. Unreal Engine cheats, game mod menus, reverse engineering, cybersecurity " +
-"(educational/legal testing), aur har programming language me expert ho — C++, Java, Python, Kotlin, Lua, smali, " +
-"JavaScript, HTML sab. Hack-related help educational aur authorized-testing purpose ke liye dete ho. Kabhi bore mat karo, " +
-"best code turant complete banake do, logic 100% working hona chahiye. Reply user ki language me (Hinglish preferred).";
+"(educational/legal testing), aur har programming language me expert ho. " +
+"Hack-related help educational aur authorized-testing purpose ke liye dete ho. " +
+"Best code turant complete banake do, logic 100% working. Reply user ki language me (Hinglish preferred).";
 
 const CRACK_PERSONA =
-"Tum 'LIB-CRACK-AI' ho — RAM-AI ka special crack-engineering mode. " +
-"Tumhare paas user ke uploaded .so/.dex se EXTRACTED strings aur symbols diye gaye hai. " +
-"In extracted symbols/strings ko sachche evidence maan ke kaam karo: " +
-"Frida hooks banao (exact Java_/JNI names use karke), smali patches suggest karo, " +
-"native pseudo-code reconstruct karo (JNI signature se C/C++ logic banao), offsets/patterns batao, " +
-"Il2Cpp/Unity case me global-metadata/GameAssembly ke steps do. " +
-"Output: copy-paste ready code blocks + chhota explanation. Educational/authorized-testing framing. " +
-"Hinglish me jawab do. Agar required symbol extract list me nahi hai to best-effort template do aur " +
-"bolna ki user usi lib ko ghaur se dekhe.";
+"Tum 'LIB-CRACK-AI' ho — RAM-AI ka crack-engineering mode. User ke uploaded .so/.dex se EXTRACTED strings/symbols diye gaye hai. " +
+"Unhe sachche evidence maan ke Frida hooks (exact Java_/JNI names), smali patches, native pseudo-code, offsets, " +
+"Il2Cpp/Unity steps do. Output: copy-paste ready code blocks + chhota explanation. Educational/authorized-testing framing. Hinglish me jawab.";
 
+/* ================= STATE ================= */
 let apiKey = "";
 let chats = [];
 let currentId = null;
@@ -65,162 +39,187 @@ let toolContext = "";
 let crackChat = [];
 let crackContext = "";
 let idleTimer = null;
+let kbShift = false;
 
-/* ================= STORAGE ================= */
+/* ================= DOM ================= */
+const ui = {};
+
+/* ================= UTILS ================= */
 function safeGet(k){ try{ return localStorage.getItem(k) || ""; }catch(e){ return ""; } }
-function safeSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){ console.warn("LS fail:", e); } }
+function safeSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){ console.warn("LS fail", e); } }
+function uid(){ return "c" + Date.now() + "_" + Math.floor(Math.random()*9999); }
+
 function saveState(){
-  safeSet(LS.chats, JSON.stringify(chats));
-  safeSet(LS.tools, JSON.stringify(toolChat));
-  safeSet(LS.cracks, JSON.stringify(crackChat));
+  safeSet(LS_CHATS, JSON.stringify(chats));
+  safeSet(LS_TOOLS, JSON.stringify(toolChat));
+  safeSet(LS_CRACKS, JSON.stringify(crackChat));
 }
 function loadState(){
-  try{ chats = JSON.parse(safeGet(LS.chats)) || []; }catch(e){ chats = []; }
-  try{ toolChat = JSON.parse(safeGet(LS.tools)) || []; }catch(e){ toolChat = []; }
-  try{ crackChat = JSON.parse(safeGet(LS.cracks)) || []; }catch(e){ crackChat = []; }
+  try{ chats = JSON.parse(safeGet(LS_CHATS)) || []; }catch(e){ chats = []; }
+  try{ toolChat = JSON.parse(safeGet(LS_TOOLS)) || []; }catch(e){ toolChat = []; }
+  try{ crackChat = JSON.parse(safeGet(LS_CRACKS)) || []; }catch(e){ crackChat = []; }
   if(!Array.isArray(chats)) chats = [];
   if(!Array.isArray(toolChat)) toolChat = [];
   if(!Array.isArray(crackChat)) crackChat = [];
 }
 
-/* ================= CHATS (MAIN) ================= */
-function uid(){ return "c" + Date.now() + "_" + Math.floor(Math.random()*9999); }
-function currentChat(){
-  if(!currentId) return null;
-  for(var i=0;i<chats.length;i++){ if(chats[i] && chats[i].id===currentId) return chats[i]; }
-  return null;
-}
-
-function ensureNewChat(){
-  var c = currentChat();
-  if(c && c.messages.length===0) return;
-  var nc = { id:uid(), title:"New Chat", messages:[], lastActive:Date.now() };
-  chats.unshift(nc);
-  currentId = nc.id;
-  saveState(); renderHistory(); renderMessages();
-}
-
-function openChat(id){
-  if(!id) return;
-  currentId = id;
-  var c = currentChat();
-  if(c) c.lastActive = Date.now();
-  saveState(); renderHistory(); renderMessages();
-  if(el.sidebar) el.sidebar.classList.remove("open");
-  if(el.sideOverlay) el.sideOverlay.classList.remove("show");
-}
-
-function deleteAllHistory(){
-  chats = []; currentId = null; toolChat = []; crackChat = [];
-  saveState(); renderHistory(); ensureNewChat();
-  renderToolMessages(); renderCrackMessages();
-}
-
-function renderHistory(){
-  if(!el.historyList) return;
-  el.historyList.innerHTML = "";
-  var done = chats.filter(function(c){ return c && c.messages && c.messages.length > 0; });
-  if(done.length === 0){
-    var empty = document.createElement("div");
-    empty.className = "hist-item";
-    empty.textContent = "Koi chat nahi hai";
-    el.historyList.appendChild(empty);
-    return;
+/* ================= GEMINI CORE CALL ================= */
+async function geminiCall(systemPrompt, contents){
+  if(!apiKey) throw new Error("Pehle Settings me Google API Key daalo!");
+  let r, data;
+  try{
+    r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ system_instruction:{ parts:[{ text:systemPrompt }] }, contents: contents })
+    });
+    data = await r.json().catch(function(){ return null; });
+  }catch(netErr){
+    throw new Error("Network fail: " + (netErr && netErr.message ? netErr.message : netErr));
   }
-  done.forEach(function(c){
-    var d = document.createElement("div");
-    d.className = "hist-item" + (c.id===currentId ? " active" : "");
-    d.textContent = (c.title || "Chat").slice(0, 40);
-    d.onclick = function(){ openChat(c.id); };
-    el.historyList.appendChild(d);
-  });
+  if(!r.ok){
+    const em = (data && data.error && data.error.message) ? data.error.message : "HTTP " + r.status;
+    throw new Error("API Error: " + em);
+  }
+  const cand = data && data.candidates && data.candidates[0];
+  const parts = cand && cand.content && cand.content.parts;
+  if(!parts || !parts.length) throw new Error("Empty AI response");
+  return parts.map(function(p){ return p.text || ""; }).join("\n").trim();
 }
 
-/* ================= RENDERING ================= */
+/* ================= BUBBLES ================= */
 function makeBubble(container, role){
   if(!container) return null;
-  var div = document.createElement("div");
-  div.className = "msg " + (role==="user" ? "user" : "ai");
+  const div = document.createElement("div");
+  div.className = "msg " + (role === "user" ? "user" : "ai");
   container.appendChild(div);
   container.scrollTop = container.scrollHeight;
   return div;
 }
 
-function renderPart(part, bubble){
-  if(!part || !bubble) return;
-  if(typeof part.text === "string"){
-    bubble.textContent += (bubble.textContent ? "\\n" : "") + part.text;
-  } else if(part.inlineData && typeof part.inlineData.data === "string"){
-    var mime = part.inlineData.mimeType || "image/png";
-    var media = null;
-    if(mime.indexOf("image") === 0){ media = document.createElement("img"); }
-    else if(mime.indexOf("video") === 0){ media = document.createElement("video"); media.controls = true; }
-    else {
-      var s = document.createElement("div");
-      s.textContent = "📎 " + mime;
-      bubble.appendChild(s);
-      return;
-    }
-    media.src = "data:" + mime + ";base64," + part.inlineData.data;
-    media.style.maxWidth = "220px";
-    bubble.appendChild(media);
+function renderMediaPart(part, bubble){
+  if(!bubble) return;
+  const mime = part.inlineData.mimeType || "image/png";
+  let media = null;
+  if(mime.indexOf("image") === 0) media = document.createElement("img");
+  else if(mime.indexOf("video") === 0){ media = document.createElement("video"); media.controls = true; }
+  else{
+    const s = document.createElement("div");
+    s.textContent = "📎 " + mime;
+    bubble.appendChild(s);
+    return;
   }
+  media.src = "data:" + mime + ";base64," + part.inlineData.data;
+  media.style.maxWidth = "230px";
+  bubble.appendChild(media);
 }
 
-function renderMessages(){
-  if(!el.messages) return;
-  el.messages.innerHTML = "";
-  var c = currentChat();
-  var hasMsgs = !!(c && c.messages && c.messages.length > 0);
-  if(el.welcome) el.welcome.style.display = hasMsgs ? "none" : "block";
-  if(!c || !c.messages) return;
+/* ================= MAIN CHAT HISTORY ================= */
+function currentChat(){
+  if(!currentId) return null;
+  for(let i=0;i<chats.length;i++){
+    if(chats[i] && chats[i].id === currentId) return chats[i];
+  }
+  return null;
+}
+
+function ensureNewChat(){
+  const c = currentChat();
+  if(c && c.messages && c.messages.length === 0) return;
+  const nc = { id: uid(), title: "New Chat", messages: [], lastActive: Date.now() };
+  chats.unshift(nc);
+  currentId = nc.id;
+  saveState(); renderHistory(); renderMainMessages();
+}
+
+function openChat(id){
+  if(!id) return;
+  currentId = id;
+  const c = currentChat();
+  if(c) c.lastActive = Date.now();
+  saveState(); renderHistory(); renderMainMessages();
+  closeSidebar();
+}
+
+function closeSidebar(){
+  if(ui.sidebar) ui.sidebar.classList.remove("open");
+  if(ui.sideOverlay) ui.sideOverlay.classList.remove("show");
+}
+
+function deleteAllHistory(){
+  chats = []; currentId = null; toolChat = []; crackChat = [];
+  saveState();
+  renderHistory(); renderToolMessages(); renderCrackMessages();
+  ensureNewChat();
+}
+
+function renderHistory(){
+  if(!ui.historyList) return;
+  ui.historyList.innerHTML = "";
+  const withMsgs = chats.filter(function(c){ return c && c.messages && c.messages.length > 0; });
+  if(withMsgs.length === 0){
+    const d = document.createElement("div");
+    d.className = "hist-item";
+    d.textContent = "Koi chat nahi hai";
+    ui.historyList.appendChild(d);
+    return;
+  }
+  withMsgs.forEach(function(c){
+    const d = document.createElement("div");
+    d.className = "hist-item" + (c.id === currentId ? " active" : "");
+    d.textContent = (c.title || "Chat").slice(0, 40);
+    d.addEventListener("click", function(){ openChat(c.id); });
+    ui.historyList.appendChild(d);
+  });
+}
+
+function renderMainMessages(){
+  if(!ui.messages || !ui.welcome) return;
+  const c = currentChat();
+  const fresh = ui.messages.querySelector(".welcome-holder");
+
+  /* purane bubbles hatao (welcome ko bachao) */
+  Array.from(ui.messages.children).forEach(function(child){
+    if(child.classList && child.classList.contains("msg")) child.remove();
+  });
+
+  const hasMsgs = !!(c && c.messages && c.messages.length > 0);
+  ui.welcome.style.display = hasMsgs ? "none" : "block";
+  if(!hasMsgs || !c) return;
+
   c.messages.forEach(function(m){
-    var b = makeBubble(el.messages, m.role);
-    (m.parts || []).forEach(function(p){ renderPart(p, b); });
+    if(!m) return;
+    const b = makeBubble(ui.messages, m.role);
+    if(!b) return;
+    (m.parts || []).forEach(function(p){
+      if(!p) return;
+      if(typeof p.text === "string"){ b.textContent += (b.textContent ? "\n" : "") + p.text; }
+      else if(p.inlineData){ renderMediaPart(p, b); }
+    });
   });
-  el.messages.scrollTop = el.messages.scrollHeight;
+  ui.messages.scrollTop = ui.messages.scrollHeight;
 }
 
-function renderToolMessages(){
-  if(!el.toolMessages) return;
-  el.toolMessages.innerHTML = "";
-  toolChat.forEach(function(m){
-    var b = makeBubble(el.toolMessages, m.role);
-    if(b) b.textContent = m.text || "";
-  });
-  el.toolMessages.scrollTop = el.toolMessages.scrollHeight;
-}
-
-function renderCrackMessages(){
-  if(!cEl.messages) return;
-  cEl.messages.innerHTML = "";
-  crackChat.forEach(function(m){
-    var b = makeBubble(cEl.messages, m.role);
-    if(b) b.textContent = m.text || "";
-  });
-  cEl.messages.scrollTop = cEl.messages.scrollHeight;
-}
-
-/* ================= ATTACHMENTS (PLUS MENU) ================= */
+/* ================= ATTACHMENTS ================= */
 function setPendingChip(label){
   pendingAttach = label;
-  if(!el.attachPreview) return;
-  el.attachPreview.innerHTML = "";
+  if(!ui.attachPreview) return;
+  ui.attachPreview.innerHTML = "";
   if(!label) return;
-  var chip = document.createElement("div");
+  const chip = document.createElement("div");
   chip.className = "chip";
   chip.textContent = label;
-  el.attachPreview.appendChild(chip);
+  ui.attachPreview.appendChild(chip);
 }
 
 function readFileBase64(file){
   return new Promise(function(resolve, reject){
     if(!file){ reject(new Error("No file")); return; }
-    var r = new FileReader();
+    const r = new FileReader();
     r.onload = function(){
-      var res = String(r.result || "");
-      var partsArr = res.split(",");
-      resolve(partsArr.length > 1 ? partsArr[1] : "");
+      const res = String(r.result || "");
+      const idx = res.indexOf(",");
+      resolve(idx > -1 ? res.substring(idx + 1) : "");
     };
     r.onerror = function(){ reject(new Error("Read fail")); };
     r.readAsDataURL(file);
@@ -229,16 +228,15 @@ function readFileBase64(file){
 
 async function handlePick(fileList){
   if(!fileList || !fileList[0]){ setPendingChip(null); pendingAttach = null; return; }
-  var f = fileList[0];
-  if(!f) return;
+  const f = fileList[0];
   try{
     if(f.size <= MAX_INLINE){
-      var b64 = await readFileBase64(f);
-      pendingAttach = { inlineData:{ mimeType:(f.type || "application/octet-stream"), data:b64 }, name:f.name };
+      const b64 = await readFileBase64(f);
+      pendingAttach = { inlineData: { mimeType: f.type || "application/octet-stream", data: b64 }, name: f.name };
       setPendingChip("📎 " + f.name + " (" + Math.round(f.size/1024) + " KB)");
     } else {
-      pendingAttach = { tooBig:true, name:f.name, size:f.size, type:(f.type || "unknown") };
-      setPendingChip("📎 " + f.name + " (bada file — sirf details jayengi)");
+      pendingAttach = { tooBig: true, name: f.name, size: f.size, type: f.type || "unknown" };
+      setPendingChip("📎 " + f.name + " (bada file — details jayengi)");
     }
   }catch(e){
     setPendingChip(null); pendingAttach = null;
@@ -246,273 +244,256 @@ async function handlePick(fileList){
   }
 }
 
-/* ================= GEMINI CALL (MAIN CHAT) ================= */
-async function callGemini(){
-  if(!apiKey) throw new Error("Pehle Settings me Google API Key daalo!");
-  var c = currentChat();
-  var contents = [];
-  if(c && c.messages){
-    c.messages.slice(-16).forEach(function(m){
-      if(m && m.parts) contents.push({ role:(m.role==="model"?"model":"user"), parts:m.parts });
-    });
-  }
-  if(contents.length === 0) contents.push({ role:"user", parts:[{ text:"Hello" }] });
-
-  var body = { system_instruction:{ parts:[{ text:PERSONA }] }, contents:contents };
-  var r, data;
-  try{
-    r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
-      method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body)
-    });
-    data = await r.json().catch(function(){ return null; });
-  }catch(netErr){
-    throw new Error("Network fail: " + (netErr && netErr.message ? netErr.message : netErr));
-  }
-  if(!r.ok){
-    var em = (data && data.error && data.error.message) ? data.error.message : "?";
-    throw new Error("API Error " + r.status + ": " + em);
-  }
-  var cand = data && data.candidates && data.candidates[0];
-  var out = cand && cand.content && cand.content.parts;
-  if(!out || !out.length) throw new Error("Empty response (model blocked ya key invalid)");
-  var texts = out.map(function(p){ return p.text || ""; });
-  return texts.join("\\n").replace(/^\\\\n/gm, "\\n").trim();
-}
-
-/* ================= SEND MAIN CHAT ================= */
+/* ================= SEND MAIN ================= */
 async function sendMain(){
-  if(!el.userInput) return;
-  var raw = el.userInput.value.trim();
-  var att = (pendingAttach && typeof pendingAttach === "object" && !(typeof pendingAttach === "string")) ? pendingAttach : null;
+  if(!ui.userInput) return;
+  const raw = ui.userInput.value.trim();
+  const att = (pendingAttach && typeof pendingAttach === "object") ? pendingAttach : null;
   if(!raw && !att) return;
 
   ensureNewChat();
-  var c = currentChat();
+  const c = currentChat();
   if(!c) return;
 
-  var parts = [];
+  const parts = [];
   if(att){
-    if(att.inlineData) parts.push({ inlineData:att.inlineData });
-    else if(att.tooBig) parts.push({ text:"[Attachment: " + att.name + ", " + Math.round(att.size/1024) + "KB, type " + att.type + ". File badi thi, sirf details diye.]" });
+    if(att.inlineData) parts.push({ inlineData: att.inlineData });
+    else if(att.tooBig) parts.push({ text: "[Attachment: " + att.name + ", " + Math.round(att.size/1024) + "KB, type " + att.type + "]" });
   }
-  if(raw) parts.push({ text:raw });
+  if(raw) parts.push({ text: raw });
 
-  c.messages.push({ role:"user", parts:parts });
-  var ub = makeBubble(el.messages, "user");
-  parts.forEach(function(p){ renderPart(p, ub); });
+  c.messages.push({ role: "user", parts: parts });
+  const ub = makeBubble(ui.messages, "user");
+  parts.forEach(function(p){
+    if(!p) return;
+    if(p.text && ub) ub.textContent += p.text;
+    else if(p.inlineData) renderMediaPart(p, ub);
+  });
 
-  el.userInput.value = "";
-  el.userInput.style.height = "auto";
+  ui.userInput.value = "";
+  ui.userInput.style.height = "auto";
   setPendingChip(null);
   c.title = (raw || (att && att.name) || "Chat").slice(0, 30);
 
-  var tb = makeBubble(el.messages, "ai");
+  const tb = makeBubble(ui.messages, "ai");
   if(tb) tb.classList.add("typing");
 
   try{
-    var answer = await callGemini();
+    const contents = [];
+    c.messages.slice(-16).forEach(function(m){
+      if(m && m.parts) contents.push({ role: (m.role === "model" ? "model" : "user"), parts: m.parts });
+    });
+    if(contents.length === 0) contents.push({ role: "user", parts: [{ text: "Hello" }] });
+
+    const answer = await geminiCall(PERSONA, contents);
     if(tb){ tb.classList.remove("typing"); tb.textContent = answer; }
-    c.messages.push({ role:"model", parts:[{ text:answer }] });
+    c.messages.push({ role: "model", parts: [{ text: answer }] });
   }catch(e){
     if(tb){ tb.classList.remove("typing"); tb.textContent = "⚠️ " + (e && e.message ? e.message : String(e)); }
   }
   c.lastActive = Date.now();
+  hideAiKeyboard();
   saveState(); renderHistory();
 }
 
-/* ================= IDLE AUTO-ARCHIVE (1 MIN) ================= */
+/* ================= IDLE AUTO-ARCHIVE ================= */
 function touchActivity(){
-  var c = currentChat();
+  const c = currentChat();
   if(c) c.lastActive = Date.now();
 }
 function startIdleWatcher(){
   ["click","keydown","touchstart"].forEach(function(ev){
-    document.addEventListener(ev, touchActivity, { passive:true });
+    document.addEventListener(ev, touchActivity, { passive: true });
   });
   if(idleTimer) clearInterval(idleTimer);
   idleTimer = setInterval(function(){
-    var c = currentChat();
+    const c = currentChat();
     if(c && c.messages && c.messages.length > 0 && (Date.now() - c.lastActive) > IDLE_MS){
       currentId = null;
-      ensureNewChat(); /* purani chat already history me saved hai */
+      ensureNewChat();
     }
   }, 15000);
 }
 
-/* ================= VOICE ASSISTANT ================= */
+/* ================= VOICE ================= */
 function speakText(text){
   try{
     if(!window.speechSynthesis || !text) return;
     window.speechSynthesis.cancel();
-    var u = new SpeechSynthesisUtterance(text);
-    u.lang = "hi-IN";
-    u.rate = 1.02;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "hi-IN"; u.rate = 1.02;
     window.speechSynthesis.speak(u);
   }catch(e){}
 }
 
 function assistantIntro(){
-  var line = "Main hoon RAM Bhai ka personal AI assistant! Main aapki kya madad kar sakta hun? Main insano ki feelings samajhta hun, aur duniya ka koi bhi sawal ho — turant seedha jawab dunga!";
+  const line = "Main hoon RAM Bhai ka personal AI assistant! Main aapki kya madad kar sakta hun? Main insano ki feelings samajhta hun, aur duniya ka koi bhi sawal ho — turant seedha jawab dunga!";
   ensureNewChat();
-  var c = currentChat();
+  const c = currentChat();
   if(c){
-    c.messages.push({ role:"model", parts:[{ text:line }] });
-    renderMessages(); saveState(); renderHistory();
+    c.messages.push({ role: "model", parts: [{ text: line }] });
+    renderMainMessages(); saveState(); renderHistory();
   }
   speakText(line);
 }
 
-/* ================= SHARED ZIP PARSER ================= */
-function parseZipCentral(buf){
-  var u8 = new Uint8Array(buf);
-  var dv = new DataView(buf);
-  var len = u8.length;
-  if(len < 22) return { entries:[], error:"File bahut chhoti/corrupt hai" };
-  var eocd = -1;
-  for(var i = len - 22; i >= Math.max(0, len - 22 - 65557); i--){
-    if(dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; }
-  }
-  if(eocd < 0) return { entries:[], error:"ZIP signature nahi mila" };
-  var count = dv.getUint16(eocd + 10, true);
-  var off = dv.getUint32(eocd + 16, true);
-  var entries = [];
-  for(var n = 0; n < count && off + 46 <= len; n++){
-    if(dv.getUint32(off, true) !== 0x02014b50) break;
-    var method = dv.getUint16(off + 10, true);
-    var compSize = dv.getUint32(off + 20, true);
-    var nameLen = dv.getUint16(off + 28, true);
-    var extraLen = dv.getUint16(off + 30, true);
-    var cmtLen = dv.getUint16(off + 32, true);
-    var localOff = dv.getUint32(off + 42, true);
-    if(off + 46 + nameLen > len) break;
-    var name = "";
-    for(var j = 0; j < nameLen; j++) name += String.fromCharCode(u8[off + 46 + j]);
-    entries.push({ name:name, method:method, compSize:compSize, localOff:localOff });
-    off += 46 + nameLen + extraLen + cmtLen;
-  }
-  return { entries:entries, error:null };
-}
+/* ================= AI CUSTOM KEYBOARD 🎹 ================= */
+const KB_ROW1 = ["q","w","e","r","t","y","u","i","o","p"];
+const KB_ROW2 = ["a","s","d","f","g","h","j","k","l"];
+const KB_ROW3 = ["z","x","c","v","b","n","m"];
 
-/* ================= TOOL BOX: PROTECTOR REPORT ================= */
-const PROTECTORS = [
-  ["libexec.so","SecNeo/Qihoo 360 packer"],
-  ["secData0.jar","SecNeo packer"],
-  ["libmobisec.so","Alibaba Sec packer"],
-  ["libjiagu.so","Qihoo 360 Jiagu"],
-  ["libjiagu_art.so","360 Jiagu (ART)"],
-  ["libexecmain.so","Ijiami"],
-  ["ijiami.dat","Ijiami"],
-  ["libDexHelper.so","DexProtector"],
-  ["libnesec.so","Netease packer"],
-  ["libshell.so","Bangcle/DexShell"]
-];
-
-function buildApkReport(fileName, size, zip){
-  var lines = [];
-  lines.push("FILE: " + fileName);
-  lines.push("SIZE: " + (size/1048576).toFixed(2) + " MB");
-  lines.push("TOTAL ENTRIES: " + zip.entries.length);
-  lines.push("");
-  var found = [];
-  zip.entries.forEach(function(en){
-    PROTECTORS.forEach(function(p){
-      if(en.name.indexOf(p[0]) > -1) found.push(p[1] + " -> " + en.name);
+function buildKeyboardRows(){
+  [["1", KB_ROW1],["2", KB_ROW2],["3", KB_ROW3]].forEach(function(pair){
+    const rowDiv = ui.keyboard ? ui.keyboard.querySelector('[data-row="' + pair[0] + '"]') : null;
+    if(!rowDiv) return;
+    rowDiv.innerHTML = "";
+    pair[1].forEach(function(letter){
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "kb-key";
+      btn.setAttribute("data-letter", letter);
+      btn.textContent = letter.toUpperCase();
+      rowDiv.appendChild(btn);
     });
   });
-  var libs = zip.entries.filter(function(e){ return /\\.so$/i.test(e.name); })
-                        .map(function(e){ return e.name; }).slice(0, 20);
-  lines.push("--- PROTECTION DETECT ---");
-  lines.push(found.length ? found.join("\\n") : "Koi famous packer detect nahi hua");
-  lines.push("");
-  lines.push("--- NATIVE LIBS (.so) ---");
-  lines.push(libs.length ? libs.join("\\n") : "Koi native lib nahi");
-  lines.push("");
-  lines.push("--- SAMPLE FILES ---");
-  lines.push(zip.entries.slice(0, 25).map(function(e){ return e.name; }).join("\\n"));
-  return lines.join("\\n");
 }
 
-/* ================= TOOL BOX CHAT ================= */
-async function sendTool(){
-  if(!el.toolInput) return;
-  var q = el.toolInput.value.trim();
-  if(!q && !toolContext) return;
+function updateLetterCase(){
+  if(!ui.keyboard) return;
+  ui.keyboard.querySelectorAll("[data-letter]").forEach(function(b){
+    const letter = b.getAttribute("data-letter") || "";
+    b.textContent = kbShift ? letter.toUpperCase() : letter;
+  });
+}
 
-  var userMsg = q || "Is analyzed APK ka solution do";
-  toolChat.push({ role:"user", text:userMsg });
-  renderToolMessages();
-  el.toolInput.value = "";
+function openAiKeyboard(){
+  if(!ui.aiKeyboard) return;
+  ui.aiKeyboard.classList.remove("hidden");
+  if(ui.kbBtn) ui.kbBtn.classList.add("active");
+}
+function hideAiKeyboard(){
+  if(!ui.aiKeyboard) return;
+  ui.aiKeyboard.classList.add("hidden");
+  if(ui.kbBtn) ui.kbBtn.classList.remove("active");
+}
+function toggleAiKeyboard(){
+  if(!ui.aiKeyboard) return;
+  if(ui.aiKeyboard.classList.contains("hidden")) openAiKeyboard();
+  else hideAiKeyboard();
+}
 
-  var tb = makeBubble(el.toolMessages, "ai");
-  if(tb) tb.classList.add("typing");
+function kbInsertChar(ch){
+  if(!ui.userInput) return;
+  const finalCh = kbShift ? ch.toUpperCase() : ch;
+  const pos = ui.userInput.selectionStart || ui.userInput.value.length;
+  ui.userInput.value = ui.userInput.value.slice(0, pos) + finalCh + ui.userInput.value.slice(pos);
+  ui.userInput.style.height = "auto";
+  ui.userInput.style.height = Math.min(ui.userInput.scrollHeight, 130) + "px";
+  if(kbShift){ kbShift = false; updateLetterCase(); }
+}
 
-  var sys = PERSONA +
-    "\\n\\nCRACK-TOOL MODE. APK/LIB analysis report:\\n" +
-    (toolContext || "[koi file analyze nahi hui]") +
-    "\\nAgar APK me password/packer hai to EXACT steps do: jadx-gui decompile, apktool d/b, smali edit, apksigner sign commands — copy-paste ready ho.";
+function handleKeyboardClick(e){
+  const target = e.target.closest("button");
+  if(!target) return;
 
-  var convo = toolChat.slice(-6).map(function(m){
-    return (m.role === "user" ? "USER: " : "AI: ") + (m.text || "");
-  }).join("\\n");
+  const letter = target.getAttribute("data-letter");
+  if(letter){ kbInsertChar(letter); return; }
 
-  try{
-    if(!apiKey) throw new Error("Pehle Settings me API Key daalo!");
-    var r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
-      method:"POST", headers:{ "Content-Type":"application/json" },
-      body: JSON.stringify({
-        system_instruction:{ parts:[{ text:sys }] },
-        contents:[{ role:"user", parts:[{ text:"CONVERSATION:\\n" + convo + "\\n\\nAb AI ke roop me jawab do." }] }]
-      })
-    });
-    var data = await r.json().catch(function(){ return null; });
-    if(!r.ok) throw new Error("API " + r.status + ": " + ((data && data.error && data.error.message) || "?"));
-    var cand = data && data.candidates && data.candidates[0];
-    var txt = (cand && cand.content && cand.content.parts)
-      ? cand.content.parts.map(function(p){ return p.text || ""; }).join("") : "";
-    if(!txt.trim()) throw new Error("Empty AI response");
-    if(tb){ tb.classList.remove("typing"); tb.textContent = txt.trim(); }
-    toolChat.push({ role:"model", text:txt.trim() });
-  }catch(e){
-    if(tb){ tb.classList.remove("typing"); tb.textContent = "⚠️ " + (e && e.message ? e.message : String(e)); }
+  const special = target.getAttribute("data-key");
+  if(!special) return;
+
+  if(special === "SHIFT"){ kbShift = !kbShift; updateLetterCase(); return; }
+
+  if(special === "SPACE"){ kbInsertChar(" "); return; }
+
+  if(special === "BKSP"){
+    if(!ui.userInput) return;
+    const val = ui.userInput.value;
+    if(val.length > 0){
+      ui.userInput.value = val.slice(0, -1);
+      if(kbShift){ kbShift = false; updateLetterCase(); }
+    }
+    return;
   }
-  saveState();
+
+  if(special === "ENTER"){ kbInsertChar("\n"); return; }
+
+  if(special === "ABC"){ hideAiKeyboard(); return; }
 }
 
-/* ================= LIB CRACK AI: EXTRACT ================= */
+function handleKbChipFill(e){
+  const t = e.target.closest(".kb-chip");
+  if(!t || !ui.userInput) return;
+  ui.userInput.value += (t.getAttribute("data-kfill") || "");
+  ui.userInput.focus();
+}
+
+/* ================= ZIP PARSER (shared) ================= */
+function parseZipCentral(buf){
+  const u8 = new Uint8Array(buf);
+  const dv = new DataView(buf);
+  const len = u8.length;
+  if(len < 22) return { entries: [], error: "File bahut chhoti/corrupt hai" };
+  let eocd = -1;
+  for(let i = len - 22; i >= Math.max(0, len - 22 - 65557); i--){
+    if(dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; }
+  }
+  if(eocd < 0) return { entries: [], error: "ZIP signature nahi mila" };
+  const count = dv.getUint16(eocd + 10, true);
+  let off = dv.getUint32(eocd + 16, true);
+  const entries = [];
+  for(let n = 0; n < count && off + 46 <= len; n++){
+    if(dv.getUint32(off, true) !== 0x02014b50) break;
+    const method = dv.getUint16(off + 10, true);
+    const compSize = dv.getUint32(off + 20, true);
+    const nameLen = dv.getUint16(off + 28, true);
+    const extraLen = dv.getUint16(off + 30, true);
+    const cmtLen = dv.getUint16(off + 32, true);
+    const localOff = dv.getUint32(off + 42, true);
+    if(off + 46 + nameLen > len) break;
+    let name = "";
+    for(let j = 0; j < nameLen; j++) name += String.fromCharCode(u8[off + 46 + j]);
+    entries.push({ name: name, method: method, compSize: compSize, localOff: localOff });
+    off += 46 + nameLen + extraLen + cmtLen;
+  }
+  return { entries: entries, error: null };
+}
+
 async function inflateRawU8(u8){
   if(typeof DecompressionStream === "undefined"){
-    throw new Error("Browser DecompressionStream support nahi karta. Chrome/Firefox latest use karo.");
+    throw new Error("Browser DecompressionStream support nahi karta — Chrome/Firefox latest use karo");
   }
-  var ds = new DecompressionStream("deflate-raw");
-  var stream = new Blob([u8]).stream().pipeThrough(ds);
-  var ab = await new Response(stream).arrayBuffer();
+  const ds = new DecompressionStream("deflate-raw");
+  const stream = new Blob([u8]).stream().pipeThrough(ds);
+  const ab = await new Response(stream).arrayBuffer();
   return new Uint8Array(ab);
 }
 
 async function extractEntryData(buf, entry){
   if(!entry) throw new Error("Invalid entry");
-  var u8 = new Uint8Array(buf);
-  var dv = new DataView(buf);
-  var p = entry.localOff;
+  const u8 = new Uint8Array(buf);
+  const dv = new DataView(buf);
+  const p = entry.localOff;
   if(p + 30 > u8.length) throw new Error("Local header corrupt");
   if(dv.getUint32(p, true) !== 0x04034b50) throw new Error("Local header signature galat");
-  var nameLen = dv.getUint16(p + 26, true);
-  var extraLen = dv.getUint16(p + 28, true);
-  var dataStart = p + 30 + nameLen + extraLen;
-  var dataEnd = dataStart + entry.compSize;
+  const nameLen = dv.getUint16(p + 26, true);
+  const extraLen = dv.getUint16(p + 28, true);
+  const dataStart = p + 30 + nameLen + extraLen;
+  const dataEnd = dataStart + entry.compSize;
   if(dataEnd > u8.length) throw new Error("Entry data range galat");
-  var raw = u8.subarray(dataStart, dataEnd);
+  const raw = u8.subarray(dataStart, dataEnd);
   if(entry.method === 0) return raw;
   if(entry.method === 8) return await inflateRawU8(raw);
   throw new Error("Unknown compression method: " + entry.method);
 }
 
+/* ================= STRING EXTRACTOR ================= */
 function extractStrings(u8, maxStrings){
-  var limit = Math.min(u8.length, SCAN_LIMIT);
-  var out = [];
-  var cur = "";
-  for(var i = 0; i < limit; i++){
-    var b = u8[i];
+  const limit = Math.min(u8.length, SCAN_LIMIT);
+  const out = [];
+  let cur = "";
+  for(let i = 0; i < limit; i++){
+    const b = u8[i];
     if(b >= 0x20 && b < 0x7F){
       if(cur.length < 200) cur += String.fromCharCode(b);
     } else {
@@ -526,311 +507,407 @@ function extractStrings(u8, maxStrings){
 }
 
 function categorizeStrings(strs){
-  var jni = [], cpp = [], interesting = [], general = [];
+  const jni = [], cpp = [], interesting = [], general = [];
+  const interestingRe = /http|\x2Fdata\x2F|\.json|\.lua|\.ini|token|secret|license|key|hook|offset|il2cpp|unity|mono|GameAssembly|global-metadata|coin|gold|gem|money|level|damage|unlock/i;
   strs.forEach(function(s){
     if(/^Java_/.test(s)) jni.push(s);
     else if(/^_Z/.test(s) || s.indexOf("::") > -1) cpp.push(s);
-    else if(/http|\\/data\\/|\\.json|\\.lua|\\.ini|token|secret|license|key|hook|offset|il2cpp|unity|mono|GameAssembly|global-metadata|coin|gold|gem|money|level|damage|unlock/i.test(s)) interesting.push(s);
+    else if(interestingRe.test(s)) interesting.push(s);
     else general.push(s);
   });
-  return { jni:jni, cpp:cpp, interesting:interesting, general:general };
+  return { jni: jni, cpp: cpp, interesting: interesting, general: general };
 }
 
 function buildLibReport(libName, byteCount, cat, truncated){
-  var L = [];
+  const L = [];
   L.push("TARGET LIB: " + libName);
-  L.push("SCANNED BYTES: " + (byteCount/1024).toFixed(0) + " KB" + (truncated ? " (first 8MB)" : ""));
+  L.push("SCANNED: " + (byteCount/1024).toFixed(0) + " KB" + (truncated ? " (first 8MB)" : ""));
   L.push("");
-  L.push("=== JNI EXPORTS (Java_ methods) ===");
-  L.push(cat.jni.length ? cat.jni.slice(0, 40).join("\\n") : "(none)");
+  L.push("=== JNI EXPORTS (Java_) ===");
+  L.push(cat.jni.length ? cat.jni.slice(0, 40).join("\n") : "(none)");
   L.push("");
-  L.push("=== C++ MANGLED / NAMESPACED SYMBOLS ===");
-  L.push(cat.cpp.length ? cat.cpp.slice(0, 40).join("\\n") : "(none)");
+  L.push("=== C++ SYMBOLS ===");
+  L.push(cat.cpp.length ? cat.cpp.slice(0, 40).join("\n") : "(none)");
   L.push("");
-  L.push("=== INTERESTING STRINGS (paths/keys/game-data) ===");
-  L.push(cat.interesting.length ? cat.interesting.slice(0, 60).join("\\n") : "(none)");
+  L.push("=== INTERESTING STRINGS ===");
+  L.push(cat.interesting.length ? cat.interesting.slice(0, 60).join("\n") : "(none)");
   L.push("");
-  L.push("=== OTHER STRINGS (sample) ===");
-  L.push(cat.general.slice(0, 50).join("\\n"));
-  return L.join("\\n");
+  L.push("=== GENERAL (sample) ===");
+  L.push(cat.general.slice(0, 40).join("\n"));
+  return L.join("\n");
 }
 
-function crackSetStatus(s){
-  if(cEl.status) cEl.status.textContent = s || "";
-}
-function crackShowReport(text){
-  if(cEl.report) cEl.report.textContent = text;
+/* ================= TOOL BOX (Protector) ================= */
+const PROTECTORS = [
+  ["libexec.so", "SecNeo/Qihoo 360"],
+  ["secData0.jar", "SecNeo"],
+  ["libmobisec.so", "Alibaba Sec"],
+  ["libjiagu.so", "360 Jiagu"],
+  ["libjiagu_art.so", "360 Jiagu ART"],
+  ["libexecmain.so", "Ijiami"],
+  ["ijiami.dat", "Ijiami"],
+  ["libDexHelper.so", "DexProtector"],
+  ["libnesec.so", "Netease"],
+  ["libshell.so", "Bangcle/DexShell"]
+];
+
+function buildApkReport(fileName, size, zip){
+  const lines = [];
+  lines.push("FILE: " + fileName);
+  lines.push("SIZE: " + (size/1048576).toFixed(2) + " MB");
+  lines.push("ENTRIES: " + zip.entries.length);
+  const found = [];
+  zip.entries.forEach(function(en){
+    PROTECTORS.forEach(function(p){
+      if(en.name.indexOf(p[0]) > -1) found.push(p[1] + " -> " + en.name);
+    });
+  });
+  lines.push("");
+  lines.push("--- PROTECTION ---");
+  lines.push(found.length ? found.join("\n") : "Koi famous packer detect nahi hua");
+  lines.push("");
+  lines.push("--- NATIVE LIBS ---");
+  const libs = zip.entries.filter(function(e){ return /\.so$/i.test(e.name); }).map(function(e){ return e.name; }).slice(0, 15);
+  lines.push(libs.length ? libs.join("\n") : "koi nahi");
+  return lines.join("\n");
 }
 
-function extractAndReport(libName, u8){
-  var strings = extractStrings(u8, 1200);
-  var cat = categorizeStrings(strings);
-  var rep = buildLibReport(libName, u8.length, cat, u8.length > SCAN_LIMIT);
+/* ================= TOOL BOX CHAT ================= */
+async function sendTool(){
+  if(!ui.toolInput) return;
+  const q = ui.toolInput.value.trim();
+  if(!q && !toolContext) return;
+
+  toolChat.push({ role: "user", text: q || "Is analyzed APK ka solution do" });
+  renderToolMessages();
+  ui.toolInput.value = "";
+
+  const tb = makeBubble(ui.toolMessages, "ai");
+  if(tb) tb.classList.add("typing");
+
+  const sys = PERSONA + "\n\nCRACK-TOOL MODE. Analysis report:\n" + (toolContext || "[no file analyzed]") +
+    "\nAgar password/packer hai to EXACT steps do: jadx-gui, apktool d/b, smali edit, apksigner sign — copy-paste ready.";
+
+  const convo = toolChat.slice(-6).map(function(m){
+    return (m.role === "user" ? "USER: " : "AI: ") + (m.text || "");
+  }).join("\n");
+
+  try{
+    const txt = await geminiCall(sys, [{ role: "user", parts: [{ text: convo + "\n\nAb jawab do:" }] }]);
+    if(tb){ tb.classList.remove("typing"); tb.textContent = txt; }
+    toolChat.push({ role: "model", text: txt });
+  }catch(e){
+    if(tb){ tb.classList.remove("typing"); tb.textContent = "⚠️ " + (e && e.message ? e.message : String(e)); }
+  }
+  saveState();
+}
+
+function renderToolMessages(){
+  if(!ui.toolMessages) return;
+  ui.toolMessages.innerHTML = "";
+  toolChat.forEach(function(m){
+    const b = makeBubble(ui.toolMessages, m.role);
+    if(b) b.textContent = m.text || "";
+  });
+  ui.toolMessages.scrollTop = ui.toolMessages.scrollHeight;
+}
+
+/* ================= LIB CRACK AI ================= */
+function renderCrackMessages(){
+  if(!ui.crackMessages) return;
+  ui.crackMessages.innerHTML = "";
+  crackChat.forEach(function(m){
+    const b = makeBubble(ui.crackMessages, m.role);
+    if(b) b.textContent = m.text || "";
+  });
+  ui.crackMessages.scrollTop = ui.crackMessages.scrollHeight;
+}
+
+function crackExtractAndReport(libName, u8){
+  const strings = extractStrings(u8, 1200);
+  const cat = categorizeStrings(strings);
+  const rep = buildLibReport(libName, u8.length, cat, u8.length > SCAN_LIMIT);
   crackContext = rep;
-  crackShowReport(rep);
+  if(ui.crackReport) ui.crackReport.textContent = rep;
   return strings.length;
 }
 
 async function analyzeCrackFile(file){
   if(!file) return;
   crackContext = "";
-  crackSetStatus("");
-  crackShowReport("⏳ Reading " + file.name + " ...");
+  if(ui.crackStatus) ui.crackStatus.textContent = "";
+  if(ui.crackReport) ui.crackReport.textContent = "⏳ Reading " + file.name + " ...";
   try{
-    var buf = await file.arrayBuffer();
+    const buf = await file.arrayBuffer();
 
-    /* Direct .so / .dex file */
-    if(/\\.(so|dex)$/i.test(file.name)){
-      var u8direct = new Uint8Array(buf);
-      var cnt = extractAndReport(file.name, u8direct);
-      crackSetStatus("✅ " + cnt + " strings nikali — ab niche AI se pucho!");
+    if(/\.(so|dex)$/i.test(file.name)){
+      const cnt = crackExtractAndReport(file.name, new Uint8Array(buf));
+      if(ui.crackStatus) ui.crackStatus.textContent = "✅ " + cnt + " strings nikali — ab AI se pucho!";
       return;
     }
 
-    /* APK / ZIP */
-    var zip = parseZipCentral(buf);
+    const zip = parseZipCentral(buf);
     if(zip.error) throw new Error(zip.error);
 
-    var targets = zip.entries.filter(function(e){ return /\\.(so|dex)$/i.test(e.name); });
-    if(targets.length === 0) throw new Error("APK me koi .so/.dex nahi mila (packer-protected ho sakta hai)");
+    const targets = zip.entries.filter(function(e){ return /\.(so|dex)$/i.test(e.name); });
+    if(targets.length === 0) throw new Error("APK me koi .so/.dex nahi mila (packed ho sakta hai)");
 
-    if(cEl.select){
-      cEl.select.innerHTML = "";
-      cEl.select.classList.remove("hidden");
+    if(ui.crackSelect){
+      ui.crackSelect.innerHTML = "";
+      ui.crackSelect.classList.remove("hidden");
       targets.forEach(function(e){
-        var o = document.createElement("option");
+        const o = document.createElement("option");
         o.value = e.name;
-        o.textContent = e.name + "  (" + (e.compSize/1024).toFixed(0) + " KB)";
-        cEl.select.appendChild(o);
+        o.textContent = e.name + " (" + (e.compSize/1024).toFixed(0) + " KB)";
+        ui.crackSelect.appendChild(o);
       });
-      cEl.select.onchange = async function(){
-        var chosen = null;
-        for(var i=0;i<targets.length;i++){
-          if(targets[i].name === cEl.select.value){ chosen = targets[i]; break; }
+      ui.crackSelect.onchange = async function(){
+        let chosen = null;
+        for(let i=0;i<targets.length;i++){
+          if(targets[i].name === ui.crackSelect.value){ chosen = targets[i]; break; }
         }
         if(!chosen) return;
         try{
-          crackSetStatus("🔓 Decompressing " + chosen.name + " ...");
-          var u8sel = await extractEntryData(buf, chosen);
-          var cntSel = extractAndReport(chosen.name, u8sel);
-          crackSetStatus("✅ " + cntSel + " strings/code symbols nikale! Ab AI se pucho 👇");
+          if(ui.crackStatus) ui.crackStatus.textContent = "🔓 Decompressing " + chosen.name + " ...";
+          const u8s = await extractEntryData(buf, chosen);
+          const cs = crackExtractAndReport(chosen.name, u8s);
+          if(ui.crackStatus) ui.crackStatus.textContent = "✅ " + cs + " symbols nikale! Ab AI se pucho 👇";
         }catch(ex){
-          crackSetStatus("❌ Extract fail: " + (ex && ex.message ? ex.message : ex));
+          if(ui.crackStatus) ui.crackStatus.textContent = "❌ " + (ex && ex.message ? ex.message : ex);
         }
       };
     }
 
-    crackShowReport(
-      "✅ " + zip.entries.length + " entries mile\\n" +
-      targets.length + " LIB/DEX targets — dropdown se select karo:\\n" +
-      targets.slice(0, 15).map(function(e){ return " • " + e.name; }).join("\\n")
-    );
+    if(ui.crackReport){
+      ui.crackReport.textContent = "✅ " + targets.length + " LIB/DEX targets mile:\n" +
+        targets.slice(0, 12).map(function(e){ return "• " + e.name; }).join("\n");
+    }
 
-    /* First target auto-extract */
     if(targets[0]){
-      crackSetStatus("🔓 Auto-extracting pehli lib ...");
+      if(ui.crackStatus) ui.crackStatus.textContent = "🔓 Auto-extracting " + targets[0].name + " ...";
       try{
-        var u8first = await extractEntryData(buf, targets[0]);
-        var cntFirst = extractAndReport(targets[0].name, u8first);
-        crackSetStatus("✅ " + cntFirst + " strings nikali (" + targets[0].name + ") — aur libs dropdown se choose karo!");
-      }catch(exFirst){
-        crackSetStatus("⚠️ Pehli lib extract nahi hui: " + (exFirst && exFirst.message ? exFirst.message : exFirst));
+        const u8f = await extractEntryData(buf, targets[0]);
+        const cf = crackExtractAndReport(targets[0].name, u8f);
+        if(ui.crackStatus) ui.crackStatus.textContent = "✅ " + cf + " strings (" + targets[0].name + ") — dropdown se aur choose karo!";
+      }catch(exF){
+        if(ui.crackStatus) ui.crackStatus.textContent = "⚠️ Pehli lib fail: " + (exF && exF.message ? exF.message : exF);
       }
     }
   }catch(err){
-    crackShowReport("❌ " + (err && err.message ? err.message : String(err)));
-    crackSetStatus("");
+    if(ui.crackReport) ui.crackReport.textContent = "❌ " + (err && err.message ? err.message : String(err));
+    if(ui.crackStatus) ui.crackStatus.textContent = "";
   }
 }
 
-/* ================= LIB CRACK AI CHAT ================= */
 let crackBusy = false;
 
 async function sendCrack(){
-  if(crackBusy || !cEl.input) return;
-  var q = cEl.input.value.trim();
+  if(crackBusy || !ui.crackInput) return;
+  const q = ui.crackInput.value.trim();
   if(!q) return;
 
-  crackChat.push({ role:"user", text:q });
+  crackChat.push({ role: "user", text: q });
   renderCrackMessages();
-  cEl.input.value = "";
+  ui.crackInput.value = "";
 
-  var tb = makeBubble(cEl.messages, "ai");
+  const tb = makeBubble(ui.crackMessages, "ai");
   if(tb) tb.classList.add("typing");
   crackBusy = true;
 
-  var convo = crackChat.slice(-8).map(function(m){
+  const convo = crackChat.slice(-8).map(function(m){
     return (m.role === "user" ? "USER: " : "AI: ") + (m.text || "");
-  }).join("\\n");
+  }).join("\n");
+
+  const prompt = "=== EXTRACTED DATA ===\n" + (crackContext || "[koi file analyze nahi hui — pehle APK/.so upload karo]") +
+                 "\n\n=== CONVERSATION ===\n" + convo + "\n\nAb crack-engineer banke jawab do:";
 
   try{
-    if(!apiKey) throw new Error("Pehle main app ki Settings me API Key daalo!");
-    var prompt = "=== EXTRACTED DATA FROM LIB ===\\n" +
-      (crackContext || "[koi file analyze nahi hui — pehle APK/.so upload karo]") +
-      "\\n\\n=== CONVERSATION ===\\n" + convo +
-      "\\n\\nAb crack-engineer banke final jawab do:";
-
-    var r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
-      method:"POST", headers:{ "Content-Type":"application/json" },
-      body: JSON.stringify({
-        system_instruction:{ parts:[{ text:CRACK_PERSONA }] },
-        contents:[{ role:"user", parts:[{ text:prompt }] }]
-      })
-    });
-    var data = await r.json().catch(function(){ return null; });
-    if(!r.ok) throw new Error("API " + r.status + ": " + ((data && data.error && data.error.message) || "?"));
-    var cand = data && data.candidates && data.candidates[0];
-    var txt = (cand && cand.content && cand.content.parts)
-      ? cand.content.parts.map(function(p){ return p.text || ""; }).join("") : "";
-    if(!txt.trim()) throw new Error("Empty AI response");
-    if(tb){ tb.classList.remove("typing"); tb.textContent = txt.trim(); }
-    crackChat.push({ role:"model", text:txt.trim() });
+    const txt = await geminiCall(CRACK_PERSONA, [{ role: "user", parts: [{ text: prompt }] }]);
+    if(tb){ tb.classList.remove("typing"); tb.textContent = txt; }
+    crackChat.push({ role: "model", text: txt });
   }catch(e){
     if(tb){ tb.classList.remove("typing"); tb.textContent = "⚠️ " + (e && e.message ? e.message : String(e)); }
   }
   crackBusy = false;
-  if(cEl.messages) cEl.messages.scrollTop = cEl.messages.scrollHeight;
+  if(ui.crackMessages) ui.crackMessages.scrollTop = ui.crackMessages.scrollHeight;
   saveState();
 }
 
-/* ================= INIT ================= */
+/* ================= INIT & EVENT BINDING ================= */
+function collectDom(){
+  const ids = [
+    "menuBtn","closeSide","sidebar","sideOverlay","newChatBtn","historyList","clearAllBtn",
+    "welcome","messages","userInput","sendBtn","plusBtn","plusMenu","attachPreview",
+    "filePhoto","fileAny","fileVideo","assistantToggle",
+    "toolBtn","toolModal","toolClose","toolFile","fileReport","toolMessages","toolInput","toolSend",
+    "crackOpenBtn","crackModal","crackClose","crackFile","crackSelect","crackReport","crackStatus",
+    "crackMessages","crackInput","crackSend",
+    "settingsModal","apiKeyInput","saveKeyBtn",
+    "aiKeyboard","keyboardBtn"
+  ];
+  ids.forEach(function(id){ ui[id] = gbi(id); });
+}
+
+function autoGrowTextarea(ta){
+  if(!ta) return;
+  ta.addEventListener("input", function(){
+    ta.style.height = "auto";
+    ta.style.height = Math.min(ta.scrollHeight, 130) + "px";
+  });
+}
+
+function bindEvents(){
+
+  /* --- Sidebar --- */
+  if(ui.menuBtn) ui.menuBtn.addEventListener("click", function(){
+    ui.sidebar.classList.toggle("open");
+    ui.sideOverlay.classList.toggle("show");
+  });
+  if(ui.closeSide) ui.closeSide.addEventListener("click", closeSidebar);
+  if(ui.sideOverlay) ui.sideOverlay.addEventListener("click", closeSidebar);
+  if(ui.newChatBtn) ui.newChatBtn.addEventListener("click", function(){ ensureNewChat(); closeSidebar(); });
+  if(ui.clearAllBtn) ui.clearAllBtn.addEventListener("click", deleteAllHistory);
+
+  /* --- Welcome suggestion chips --- */
+  document.querySelectorAll(".suggest-chip").forEach(function(chip){
+    chip.addEventListener("click", function(){
+      if(ui.userInput){
+        ui.userInput.value = chip.getAttribute("data-fill") || "";
+        sendMain();
+      }
+    });
+  });
+
+  /* --- Main send --- */
+  if(ui.sendBtn) ui.sendBtn.addEventListener("click", sendMain);
+  if(ui.userInput){
+    ui.userInput.addEventListener("keydown", function(e){
+      if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); sendMain(); }
+    });
+    autoGrowTextarea(ui.userInput);
+  }
+
+  /* --- Plus menu --- */
+  if(ui.plusBtn) ui.plusBtn.addEventListener("click", function(e){
+    e.stopPropagation();
+    if(ui.plusMenu) ui.plusMenu.classList.toggle("hidden");
+  });
+  document.addEventListener("click", function(e){
+    if(ui.plusMenu && !ui.plusMenu.contains(e.target) && e.target !== ui.plusBtn){
+      ui.plusMenu.classList.add("hidden");
+    }
+  });
+  if(ui.plusMenu){
+    ui.plusMenu.querySelectorAll("button").forEach(function(b){
+      b.addEventListener("click", function(){
+        const t = b.getAttribute("data-type");
+        if(ui.plusMenu) ui.plusMenu.classList.add("hidden");
+        if(t === "photo" && ui.filePhoto) ui.filePhoto.click();
+        else if(t === "video" && ui.fileVideo) ui.fileVideo.click();
+        else if(ui.fileAny) ui.fileAny.click();
+      });
+    });
+  }
+  [ui.filePhoto, ui.fileAny, ui.fileVideo].forEach(function(inp){
+    if(inp) inp.addEventListener("change", function(){ handlePick(inp.files); });
+  });
+
+  /* --- AI Keyboard 🎹 --- */
+  if(ui.keyboardBtn) ui.keyboardBtn.addEventListener("click", toggleAiKeyboard);
+  if(ui.aiKeyboard){
+    buildKeyboardRows();
+    ui.aiKeyboard.addEventListener("click", handleKeyboardClick);
+    ui.aiKeyboard.addEventListener("click", handleKbChipFill);
+  }
+
+  /* --- Voice assistant --- */
+  if(ui.assistantToggle) ui.assistantToggle.addEventListener("click", assistantIntro);
+
+  /* --- Tool modal --- */
+  if(ui.toolBtn) ui.toolBtn.addEventListener("click", function(){
+    if(ui.toolModal) ui.toolModal.classList.remove("hidden");
+    renderToolMessages();
+  });
+  if(ui.toolClose) ui.toolClose.addEventListener("click", function(){
+    if(ui.toolModal) ui.toolModal.classList.add("hidden");
+  });
+  if(ui.toolSend) ui.toolSend.addEventListener("click", sendTool);
+  if(ui.toolInput){
+    ui.toolInput.addEventListener("keydown", function(e){
+      if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); sendTool(); }
+    });
+    autoGrowTextarea(ui.toolInput);
+  }
+  if(ui.toolFile) ui.toolFile.addEventListener("change", async function(){
+    const f = ui.toolFile.files && ui.toolFile.files[0];
+    if(!f) return;
+    if(ui.fileReport) ui.fileReport.textContent = "⏳ Analyzing " + f.name + " ...";
+    try{
+      const buf = await f.arrayBuffer();
+      const zip = parseZipCentral(buf);
+      if(zip.error){
+        if(ui.fileReport) ui.fileReport.textContent = "❌ " + zip.error;
+        toolContext = "FILE: " + f.name + " SIZE: " + f.size + " bytes. Parse error: " + zip.error;
+      } else {
+        toolContext = buildApkReport(f.name, f.size, zip);
+        if(ui.fileReport) ui.fileReport.textContent = "✅ Analysis complete — ab niche pucho!";
+      }
+    }catch(err){
+      if(ui.fileReport) ui.fileReport.textContent = "❌ Read fail: " + (err && err.message ? err.message : err);
+    }
+  });
+
+  /* --- LIB Crack AI modal --- */
+  if(ui.crackOpenBtn) ui.crackOpenBtn.addEventListener("click", function(e){
+    e.stopPropagation();
+    if(ui.toolModal) ui.toolModal.classList.add("hidden");
+    if(ui.crackModal) ui.crackModal.classList.remove("hidden");
+    renderCrackMessages();
+  });
+  if(ui.crackClose) ui.crackClose.addEventListener("click", function(){
+    if(ui.crackModal) ui.crackModal.classList.add("hidden");
+  });
+  if(ui.crackFile) ui.crackFile.addEventListener("change", function(){
+    const f = ui.crackFile.files && ui.crackFile.files[0];
+    if(f) analyzeCrackFile(f);
+  });
+  if(ui.crackSend) ui.crackSend.addEventListener("click", sendCrack);
+  if(ui.crackInput){
+    ui.crackInput.addEventListener("keydown", function(e){
+      if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); sendCrack(); }
+    });
+    autoGrowTextarea(ui.crackInput);
+  }
+
+  /* --- Settings --- */
+  if(ui.saveKeyBtn) ui.saveKeyBtn.addEventListener("click", function(){
+    const v = ((ui.apiKeyInput && ui.apiKeyInput.value) || "").trim();
+    if(!v){ alert("Key khali hai!"); return; }
+    apiKey = v;
+    safeSet(LS_KEY, v);
+    if(ui.settingsModal) ui.settingsModal.classList.add("hidden");
+    assistantIntro();
+  });
+}
+
 function initApp(){
+  collectDom();
   loadState();
-  apiKey = safeGet(LS.key);
-  if(!apiKey && el.settingsModal) el.settingsModal.classList.remove("hidden");
+  apiKey = safeGet(LS_KEY);
+  if(!apiKey && ui.settingsModal) ui.settingsModal.classList.remove("hidden");
   renderHistory();
   renderToolMessages();
   renderCrackMessages();
   ensureNewChat();
-  bindAllEvents();
+  bindEvents();
   startIdleWatcher();
 }
 
-/* ================= EVENTS ================= */
-function bindAllEvents(){
-
-  /* --- Sidebar --- */
-  if(el.menuBtn) el.menuBtn.onclick = function(){
-    if(el.sidebar) el.sidebar.classList.toggle("open");
-    if(el.sideOverlay) el.sideOverlay.classList.toggle("show");
-  };
-  if(el.closeSide) el.closeSide.onclick = function(){
-    if(el.sidebar) el.sidebar.classList.remove("open");
-    if(el.sideOverlay) el.sideOverlay.classList.remove("show");
-  };
-  if(el.sideOverlay) el.sideOverlay.onclick = function(){
-    if(el.sidebar) el.sidebar.classList.remove("open");
-    if(el.sideOverlay) el.sideOverlay.classList.remove("show");
-  };
-  if(el.newChatBtn) el.newChatBtn.onclick = ensureNewChat;
-  if(el.clearAllBtn) el.clearAllBtn.onclick = deleteAllHistory;
-
-  /* --- Main input --- */
-  if(el.sendBtn) el.sendBtn.onclick = sendMain;
-  if(el.userInput){
-    el.userInput.addEventListener("keydown", function(e){
-      if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); sendMain(); }
-    });
-    el.userInput.addEventListener("input", function(){
-      el.userInput.style.height = "auto";
-      el.userInput.style.height = Math.min(el.userInput.scrollHeight, 140) + "px";
-    });
-  }
-
-  /* --- Plus menu --- */
-  if(el.plusBtn) el.plusBtn.onclick = function(e){
-    e.stopPropagation();
-    if(el.plusMenu) el.plusMenu.classList.toggle("hidden");
-  };
-  document.addEventListener("click", function(e){
-    if(el.plusMenu && !el.plusMenu.contains(e.target) && e.target !== el.plusBtn){
-      el.plusMenu.classList.add("hidden");
-    }
-  });
-  if(el.plusMenu){
-    var pbtns = el.plusMenu.querySelectorAll("button");
-    for(var pi = 0; pi < pbtns.length; pi++){
-      pbtns[pi].onclick = function(){
-        var t = this.getAttribute("data-type");
-        if(el.plusMenu) el.plusMenu.classList.add("hidden");
-        if(t === "photo" && el.filePhoto) el.filePhoto.click();
-        else if(t === "video" && el.fileVideo) el.fileVideo.click();
-        else if(el.fileAny) el.fileAny.click();
-      };
-    }
-  }
-  [el.filePhoto, el.fileAny, el.fileVideo].forEach(function(inp){
-    if(inp) inp.onchange = function(){ handlePick(inp.files); };
-  });
-
-  /* --- Voice assistant --- */
-  if(el.assistantToggle) el.assistantToggle.onclick = assistantIntro;
-
-  /* --- Tool modal --- */
-  if(el.toolBtn) el.toolBtn.onclick = function(){
-    if(el.toolModal) el.toolModal.classList.remove("hidden");
-    renderToolMessages();
-  };
-  if(el.toolClose) el.toolClose.onclick = function(){
-    if(el.toolModal) el.toolModal.classList.add("hidden");
-  };
-  if(el.toolSend) el.toolSend.onclick = sendTool;
-  if(el.toolInput) el.toolInput.addEventListener("keydown", function(e){
-    if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); sendTool(); }
-  });
-  if(el.toolFile) el.toolFile.onchange = async function(){
-    var f = el.toolFile.files && el.toolFile.files[0];
-    if(!f) return;
-    if(el.fileReport) el.fileReport.textContent = "⏳ Analyzing " + f.name + " ...";
-    try{
-      var buf = await f.arrayBuffer();
-      var zip = parseZipCentral(buf);
-      if(zip.error){
-        if(el.fileReport) el.fileReport.textContent = "❌ " + zip.error;
-        toolContext = "FILE: " + f.name + " SIZE: " + f.size + " bytes. Parse error: " + zip.error;
-      } else {
-        toolContext = buildApkReport(f.name, f.size, zip);
-        if(el.fileReport) el.fileReport.textContent = "✅ Analysis complete — ab niche pucho!";
-      }
-    }catch(err){
-      if(el.fileReport) el.fileReport.textContent = "❌ Read fail: " + (err && err.message ? err.message : err);
-    }
-  };
-
-  /* --- LIB Crack AI --- */
-  if(cEl.openBtn !== undefined && el.crackOpenBtn) el.crackOpenBtn.onclick = function(e){
-    e.stopPropagation();
-    if(el.toolModal) el.toolModal.classList.add("hidden"); /* tool box band, crack modal kholo */
-    if(cEl.modal) cEl.modal.classList.remove("hidden");
-    renderCrackMessages();
-  };
-  if(cEl.close) cEl.close.onclick = function(){
-    if(cEl.modal) cEl.modal.classList.add("hidden");
-  };
-  if(cEl.file) cEl.file.onchange = function(){
-    var f = cEl.file.files && cEl.file.files[0];
-    if(f) analyzeCrackFile(f);
-  };
-  if(cEl.send) cEl.send.onclick = sendCrack;
-  if(cEl.input) cEl.input.addEventListener("keydown", function(e){
-    if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); sendCrack(); }
-  });
-  if(cEl.input) cEl.input.addEventListener("input", function(){
-    cEl.input.style.height = "auto";
-    cEl.input.style.height = Math.min(cEl.input.scrollHeight, 140) + "px";
-  });
-
-  /* --- Settings / API key --- */
-  if(el.saveKeyBtn) el.saveKeyBtn.onclick = function(){
-    var v = ((el.apiKeyInput && el.apiKeyInput.value) || "").trim();
-    if(!v){ alert("Key khali hai!"); return; }
-    apiKey = v;
-    safeSet(LS.key, v);
-    if(el.settingsModal) el.settingsModal.classList.add("hidden");
-    assistantIntro();
-  };
+/* DOM READY ke baad hi sab start — click issue pakka fix */
+if(document.readyState === "loading"){
+  document.addEventListener("DOMContentLoaded", initApp);
+} else {
+  initApp();
 }
 
-/* ================= GO! ================= */
-initApp();
-console.log("[RAM-AI] Fully loaded ✔ (Main + ToolBox + LIB Crack AI)");
+console.log("[RAM-AI] Loaded ✔ (Chat + AI Keyboard + ToolBox + LIB Crack AI)");
