@@ -654,6 +654,44 @@ function openLiveDostModal(){
   liveModalEl.style.display = "flex";
 }
 
+function hideGiantMicAndMountComposerLiveBtn(){
+  if(ui.assistantToggle){
+    ui.assistantToggle.style.display = "none";
+  }
+  if(gbi("ramaiLiveWaveBtn")) return;
+  if(!ui.userInput || !ui.userInput.parentElement) return;
+
+  const waveBtn = document.createElement("button");
+  waveBtn.id = "ramaiLiveWaveBtn";
+  waveBtn.type = "button";
+  waveBtn.setAttribute("aria-label", "Live Dost Assistant");
+  waveBtn.title = "RAM-AI Live";
+  waveBtn.innerHTML = '<span style="display:inline-flex;align-items:center;gap:2px;height:14px;"><i style="display:block;width:2.5px;height:6px;background:currentColor;border-radius:2px;"></i><i style="display:block;width:2.5px;height:12px;background:currentColor;border-radius:2px;"></i><i style="display:block;width:2.5px;height:8px;background:currentColor;border-radius:2px;"></i></span>';
+  waveBtn.style.display = "inline-flex";
+  waveBtn.style.alignItems = "center";
+  waveBtn.style.justifyContent = "center";
+  waveBtn.style.width = "34px";
+  waveBtn.style.height = "34px";
+  waveBtn.style.marginLeft = "6px";
+  waveBtn.style.borderRadius = "50%";
+  waveBtn.style.border = "1px solid rgba(255,255,255,0.16)";
+  waveBtn.style.background = "rgba(255,255,255,0.08)";
+  waveBtn.style.color = "#e5e7eb";
+  waveBtn.style.cursor = "pointer";
+  waveBtn.style.flexShrink = "0";
+
+  waveBtn.addEventListener("click", function(e){
+    e.stopPropagation();
+    openLiveDostModal();
+  });
+
+  if(ui.sendBtn && ui.sendBtn.parentElement === ui.userInput.parentElement){
+    ui.userInput.parentElement.insertBefore(waveBtn, ui.sendBtn);
+  } else {
+    ui.userInput.parentElement.appendChild(waveBtn);
+  }
+}
+
 /* ================= BUBBLES ================= */
 function makeBubble(container, role){
   if(!container) return null;
@@ -1474,14 +1512,8 @@ function bindEvents(){
     ui.aiKeyboard.addEventListener("click", handleKbChipFill);
   }
 
-  /* --- Right side user / assistant button -> Live Dost --- */
-  const rightUserBtn = ui.assistantToggle || gbi("userBtn") || gbi("profileBtn");
-  if(rightUserBtn){
-    rightUserBtn.addEventListener("click", function(e){
-      e.stopPropagation();
-      openLiveDostModal();
-    });
-  }
+  /* --- Hide giant mic & mount clean live waveform button --- */
+  hideGiantMicAndMountComposerLiveBtn();
 
   /* --- Tool modal --- */
   if(ui.toolBtn) ui.toolBtn.addEventListener("click", function(){
