@@ -44,7 +44,15 @@ let crackContext = "";
 let idleTimer = null;
 let awaySince = null;
 let kbShift = false;
+
+/* Voice chunk & pop-up state */
+let voiceChunks = [];
+let voiceChunkIdx = 0;
+let voiceActive = false;
+let voicePaused = false;
 let activeSpeakBtn = null;
+let voicePopupEl = null;
+let liveModalEl = null;
 
 /* ================= DOM ================= */
 const ui = {};
@@ -118,17 +126,7 @@ async function geminiCall(systemPrompt, contents){
   throw new Error(lastErr);
 }
 
-/* ================= BUBBLES & SPEAKER ================= */
-function resetSpeakerUi(){
-  if(activeSpeakBtn){
-    activeSpeakBtn.classList.remove("speaking");
-    activeSpeakBtn.setAttribute("aria-label", "Read aloud");
-    activeSpeakBtn.title = "Bolkar suno";
-    activeSpeakBtn.textContent = "🔊";
-    activeSpeakBtn = null;
-  }
-}
-
+/* ================= VOICE POP-UP & CHUNK ENGINE ================= */
 function cleanSpeechText(raw){
   return String(raw || "")
     .replace(/```[\s\S]*?```/g, " ")
@@ -137,35 +135,216 @@ function cleanSpeechText(raw){
     .trim();
 }
 
-function toggleSpeakBubbleText(text, btn){
+function splitIntoChunks(text){
+  const clean = cleanSpeechText(text);
+  if(!clean) return [];
+  const parts = clean.match(/[^.!?।]+[.!?।]?/g) || [clean];
+  return parts.map(function(s){ return s.trim(); }).filter(Boolean);
+}
+
+function syncVoiceButtons(){
+  document.querySelectorAll(".msg-speak-btn").forEach(function(b){
+    b.classList.remove("speaking");
+    b.textContent = "🔊";
+  });
+  if(activeSpeakBtn && (voiceActive || voicePaused)){
+    activeSpeakBtn.classList.add("speaking");
+    activeSpeakBtn.textContent = voicePaused ? "⏸" : "🔊";
+  }
+  updateVoicePopupState();
+}
+
+function stopVoiceCompletely(){
+  voiceActive = false;
+  voicePaused = false;
+  voiceChunks = [];
+  voiceChunkIdx = 0;
   try{
-    if(!window.speechSynthesis) return;
-    const cleaned = cleanSpeechText(text);
-    if(!cleaned) return;
+    if(window.speechSynthesis) window.speechSynthesis.cancel();
+  }catch(e){}
+  activeSpeakBtn = null;
+  syncVoiceButtons();
+}
 
-    const isSamePlaying = !!(btn && activeSpeakBtn === btn && window.speechSynthesis.speaking);
-    window.speechSynthesis.cancel();
-    resetSpeakerUi();
-    if(isSamePlaying) return;
+function pauseVoiceAtCurrent(){
+  if(!voiceActive) return;
+  voicePaused = true;
+  try{
+    if(window.speechSynthesis) window.speechSynthesis.cancel();
+  }catch(e){}
+  syncVoiceButtons();
+}
 
-    const u = new SpeechSynthesisUtterance(cleaned);
-    u.lang = "hi-IN";
-    u.rate = 1.02;
-
-    if(btn){
-      activeSpeakBtn = btn;
-      btn.classList.add("speaking");
-      btn.setAttribute("aria-label", "Stop reading");
-      btn.title = "Rokne ke liye dabao";
-      btn.textContent = "⏹";
-    }
-
-    u.onend = function(){ resetSpeakerUi(); };
-    u.onerror = function(){ resetSpeakerUi(); };
+function speakNextChunk(){
+  if(!voiceActive || voicePaused) return;
+  if(!window.speechSynthesis){
+    stopVoiceCompletely();
+    return;
+  }
+  if(voiceChunkIdx >= voiceChunks.length){
+    stopVoiceCompletely();
+    return;
+  }
+  const sentence = voiceChunks[voiceChunkIdx];
+  const u = new SpeechSynthesisUtterance(sentence);
+  u.lang = "hi-IN";
+  u.rate = 1.02;
+  u.onend = function(){
+    if(!voiceActive || voicePaused) return;
+    voiceChunkIdx += 1;
+    speakNextChunk();
+  };
+  u.onerror = function(){
+    if(!voiceActive || voicePaused) return;
+    voiceChunkIdx += 1;
+    speakNextChunk();
+  };
+  try{
     window.speechSynthesis.speak(u);
   }catch(e){
-    resetSpeakerUi();
+    stopVoiceCompletely();
   }
+}
+
+function enableVoiceReading(text, btn){
+  const chunks = splitIntoChunks(text);
+  if(!chunks.length) return;
+
+  const isSameBtn = !!(btn && activeSpeakBtn === btn);
+  if(!isSameBtn){
+    try{ if(window.speechSynthesis) window.speechSynthesis.cancel(); }catch(e){}
+    voiceChunks = chunks;
+    voiceChunkIdx = 0;
+  } else if(!voiceChunks.length){
+    voiceChunks = chunks;
+    voiceChunkIdx = 0;
+  }
+
+  activeSpeakBtn = btn || activeSpeakBtn;
+  voiceActive = true;
+  voicePaused = false;
+  syncVoiceButtons();
+  speakNextChunk();
+}
+
+function ensureVoicePopup(){
+  if(voicePopupEl) return voicePopupEl;
+  const pop = document.createElement("div");
+  pop.id = "ramaiVoicePopup";
+  pop.style.position = "fixed";
+  pop.style.zIndex = "9999";
+  pop.style.display = "none";
+  pop.style.alignItems = "center";
+  pop.style.gap = "8px";
+  pop.style.padding = "8px 10px";
+  pop.style.borderRadius = "12px";
+  pop.style.background = "#161b26";
+  pop.style.border = "1px solid rgba(255,255,255,0.16)";
+  pop.style.boxShadow = "0 10px 28px rgba(0,0,0,0.45)";
+  pop.style.color = "#fff";
+  pop.style.fontSize = "13px";
+
+  const enableBtn = document.createElement("button");
+  enableBtn.type = "button";
+  enableBtn.className = "vp-enable-btn";
+  enableBtn.textContent = "Enable";
+  enableBtn.style.padding = "5px 12px";
+  enableBtn.style.borderRadius = "8px";
+  enableBtn.style.border = "none";
+  enableBtn.style.cursor = "pointer";
+  enableBtn.style.fontWeight = "600";
+  enableBtn.style.background = "#22c55e";
+  enableBtn.style.color = "#07110a";
+
+  const disableBtn = document.createElement("button");
+  disableBtn.type = "button";
+  disableBtn.className = "vp-disable-btn";
+  disableBtn.textContent = "Disable";
+  disableBtn.style.padding = "5px 12px";
+  disableBtn.style.borderRadius = "8px";
+  disableBtn.style.border = "1px solid rgba(255,255,255,0.2)";
+  disableBtn.style.cursor = "pointer";
+  disableBtn.style.fontWeight = "600";
+  disableBtn.style.background = "#262e3d";
+  disableBtn.style.color = "#f1f5f9";
+
+  enableBtn.addEventListener("click", function(e){
+    e.stopPropagation();
+    const textFn = pop._getTextFn;
+    const btnRef = pop._anchorBtn;
+    const txt = typeof textFn === "function" ? textFn() : "";
+    enableVoiceReading(txt, btnRef);
+    hideVoicePopup();
+  });
+
+  disableBtn.addEventListener("click", function(e){
+    e.stopPropagation();
+    pauseVoiceAtCurrent();
+    hideVoicePopup();
+  });
+
+  pop.appendChild(enableBtn);
+  pop.appendChild(disableBtn);
+  document.body.appendChild(pop);
+
+  document.addEventListener("click", function(e){
+    if(voicePopupEl && voicePopupEl.style.display !== "none"){
+      if(!voicePopupEl.contains(e.target) && !(e.target && e.target.closest && e.target.closest(".msg-speak-btn"))){
+        hideVoicePopup();
+      }
+    }
+  });
+
+  voicePopupEl = pop;
+  return pop;
+}
+
+function updateVoicePopupState(){
+  if(!voicePopupEl) return;
+  const enBtn = voicePopupEl.querySelector(".vp-enable-btn");
+  const disBtn = voicePopupEl.querySelector(".vp-disable-btn");
+  if(enBtn){
+    enBtn.textContent = voicePaused ? "Resume" : "Enable";
+    enBtn.style.opacity = (voiceActive && !voicePaused) ? "0.65" : "1";
+  }
+  if(disBtn){
+    disBtn.textContent = "Disable";
+    disBtn.style.opacity = voiceActive ? "1" : "0.65";
+  }
+}
+
+function hideVoicePopup(){
+  if(voicePopupEl) voicePopupEl.style.display = "none";
+}
+
+function toggleVoicePopupForButton(btn, getTextFn){
+  const pop = ensureVoicePopup();
+  const isOpenForThis = pop.style.display === "flex" && pop._anchorBtn === btn;
+  if(isOpenForThis){
+    hideVoicePopup();
+    return;
+  }
+
+  pop._anchorBtn = btn;
+  pop._getTextFn = getTextFn;
+  updateVoicePopupState();
+
+  const rect = btn.getBoundingClientRect();
+  pop.style.display = "flex";
+  pop.style.left = "0px";
+  pop.style.top = "0px";
+
+  const popRect = pop.getBoundingClientRect();
+  let left = rect.left + rect.width / 2 - popRect.width / 2;
+  if(left < 10) left = 10;
+  if(left + popRect.width > window.innerWidth - 10){
+    left = window.innerWidth - popRect.width - 10;
+  }
+  let top = rect.top - popRect.height - 8;
+  if(top < 10) top = rect.bottom + 8;
+
+  pop.style.left = Math.round(left) + "px";
+  pop.style.top = Math.round(top) + "px";
 }
 
 function attachAiSpeaker(bubble, getTextFn){
@@ -184,23 +363,298 @@ function attachAiSpeaker(bubble, getTextFn){
     spkBtn = document.createElement("button");
     spkBtn.type = "button";
     spkBtn.className = "msg-speak-btn";
-    spkBtn.setAttribute("aria-label", "Read aloud");
-    spkBtn.title = "Bolkar suno";
+    spkBtn.setAttribute("aria-label", "Voice controls");
+    spkBtn.title = "Bolne ke options";
     spkBtn.textContent = "🔊";
     spkBtn.style.background = "transparent";
     spkBtn.style.border = "none";
     spkBtn.style.cursor = "pointer";
     spkBtn.style.fontSize = "15px";
     spkBtn.style.padding = "2px 6px";
-    spkBtn.style.opacity = "0.85";
+    spkBtn.style.opacity = "0.9";
     bar.appendChild(spkBtn);
   }
   spkBtn.onclick = function(e){
     e.stopPropagation();
-    toggleSpeakBubbleText(getTextFn(), spkBtn);
+    toggleVoicePopupForButton(spkBtn, getTextFn);
   };
 }
 
+/* ================= LIVE DOST ASSISTANT MODAL ================= */
+function renderLiveMessagesBox(box){
+  if(!box) return;
+  box.innerHTML = "";
+  const c = currentChat();
+  const list = (c && Array.isArray(c.messages)) ? c.messages : [];
+  if(!list.length){
+    const empty = document.createElement("div");
+    empty.textContent = "Dost, bol kya scene hai? Baat shuru karo ya niche type karo.";
+    empty.style.opacity = "0.75";
+    empty.style.fontSize = "13px";
+    box.appendChild(empty);
+    return;
+  }
+  list.slice(-12).forEach(function(m){
+    if(!m) return;
+    const row = document.createElement("div");
+    row.style.padding = "8px 10px";
+    row.style.borderRadius = "10px";
+    row.style.marginBottom = "8px";
+    row.style.fontSize = "13px";
+    row.style.whiteSpace = "pre-wrap";
+    row.style.background = m.role === "user" ? "rgba(59,130,246,0.22)" : "rgba(255,255,255,0.07)";
+    const txt = (m.parts || []).map(function(p){ return p && typeof p.text === "string" ? p.text : ""; }).join("\n").trim();
+    row.textContent = (m.role === "user" ? "Tum: " : "RAM-AI: ") + txt;
+    box.appendChild(row);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+
+function openLiveDostModal(){
+  if(!liveModalEl){
+    const overlay = document.createElement("div");
+    overlay.id = "ramaiLiveDostModal";
+    overlay.style.position = "fixed";
+    overlay.style.inset = "0";
+    overlay.style.zIndex = "9998";
+    overlay.style.display = "none";
+    overlay.style.alignItems = "center";
+    overlay.style.justifyContent = "center";
+    overlay.style.padding = "14px";
+    overlay.style.background = "rgba(0,0,0,0.65)";
+
+    const card = document.createElement("div");
+    card.style.width = "100%";
+    card.style.maxWidth = "440px";
+    card.style.maxHeight = "85vh";
+    card.style.display = "flex";
+    card.style.flexDirection = "column";
+    card.style.gap = "10px";
+    card.style.padding = "14px";
+    card.style.borderRadius = "16px";
+    card.style.background = "#111622";
+    card.style.border = "1px solid rgba(255,255,255,0.14)";
+    card.style.color = "#fff";
+
+    const head = document.createElement("div");
+    head.style.display = "flex";
+    head.style.alignItems = "center";
+    head.style.justifyContent = "space-between";
+
+    const title = document.createElement("div");
+    title.textContent = "🟢 RAM-AI Live Dost";
+    title.style.fontWeight = "700";
+    title.style.fontSize = "15px";
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.textContent = "✕";
+    closeBtn.style.background = "rgba(255,255,255,0.1)";
+    closeBtn.style.color = "#fff";
+    closeBtn.style.border = "none";
+    closeBtn.style.borderRadius = "8px";
+    closeBtn.style.padding = "4px 10px";
+    closeBtn.style.cursor = "pointer";
+
+    head.appendChild(title);
+    head.appendChild(closeBtn);
+
+    const statusBar = document.createElement("div");
+    statusBar.className = "live-dost-status";
+    statusBar.textContent = "Dost ready hai — baat karo ya message bhejo.";
+    statusBar.style.fontSize = "12px";
+    statusBar.style.color = "#86efac";
+
+    const controls = document.createElement("div");
+    controls.style.display = "flex";
+    controls.style.gap = "8px";
+    controls.style.flexWrap = "wrap";
+
+    const speakReplyBtn = document.createElement("button");
+    speakReplyBtn.type = "button";
+    speakReplyBtn.textContent = "🔊 Suno";
+    speakReplyBtn.style.padding = "6px 10px";
+    speakReplyBtn.style.borderRadius = "8px";
+    speakReplyBtn.style.border = "none";
+    speakReplyBtn.style.cursor = "pointer";
+    speakReplyBtn.style.background = "#22c55e";
+    speakReplyBtn.style.color = "#07110a";
+    speakReplyBtn.style.fontWeight = "600";
+
+    const stopSpeakBtn = document.createElement("button");
+    stopSpeakBtn.type = "button";
+    stopSpeakBtn.textContent = "⏹ Roko";
+    stopSpeakBtn.style.padding = "6px 10px";
+    stopSpeakBtn.style.borderRadius = "8px";
+    stopSpeakBtn.style.border = "1px solid rgba(255,255,255,0.2)";
+    stopSpeakBtn.style.cursor = "pointer";
+    stopSpeakBtn.style.background = "#1e2636";
+    stopSpeakBtn.style.color = "#fff";
+
+    const micListenBtn = document.createElement("button");
+    micListenBtn.type = "button";
+    micListenBtn.textContent = "🎤 Bolkar Pucho";
+    micListenBtn.style.padding = "6px 10px";
+    micListenBtn.style.borderRadius = "8px";
+    micListenBtn.style.border = "1px solid rgba(255,255,255,0.2)";
+    micListenBtn.style.cursor = "pointer";
+    micListenBtn.style.background = "#1e2636";
+    micListenBtn.style.color = "#fff";
+
+    controls.appendChild(speakReplyBtn);
+    controls.appendChild(stopSpeakBtn);
+    controls.appendChild(micListenBtn);
+
+    const msgBox = document.createElement("div");
+    msgBox.className = "live-dost-msgs";
+    msgBox.style.flex = "1";
+    msgBox.style.minHeight = "180px";
+    msgBox.style.maxHeight = "320px";
+    msgBox.style.overflowY = "auto";
+    msgBox.style.padding = "8px";
+    msgBox.style.borderRadius = "10px";
+    msgBox.style.background = "rgba(0,0,0,0.3)";
+
+    const inputRow = document.createElement("div");
+    inputRow.style.display = "flex";
+    inputRow.style.gap = "8px";
+
+    const liveInput = document.createElement("input");
+    liveInput.type = "text";
+    liveInput.placeholder = "Dost se baat ya typing karo...";
+    liveInput.style.flex = "1";
+    liveInput.style.padding = "8px 10px";
+    liveInput.style.borderRadius = "8px";
+    liveInput.style.border = "1px solid rgba(255,255,255,0.2)";
+    liveInput.style.background = "#0b0f19";
+    liveInput.style.color = "#fff";
+
+    const sendLiveBtn = document.createElement("button");
+    sendLiveBtn.type = "button";
+    sendLiveBtn.textContent = "Bhejo";
+    sendLiveBtn.style.padding = "8px 12px";
+    sendLiveBtn.style.borderRadius = "8px";
+    sendLiveBtn.style.border = "none";
+    sendLiveBtn.style.cursor = "pointer";
+    sendLiveBtn.style.background = "#3b82f6";
+    sendLiveBtn.style.color = "#fff";
+    sendLiveBtn.style.fontWeight = "600";
+
+    inputRow.appendChild(liveInput);
+    inputRow.appendChild(sendLiveBtn);
+
+    card.appendChild(head);
+    card.appendChild(statusBar);
+    card.appendChild(controls);
+    card.appendChild(msgBox);
+    card.appendChild(inputRow);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+
+    closeBtn.addEventListener("click", function(){
+      overlay.style.display = "none";
+    });
+    overlay.addEventListener("click", function(e){
+      if(e.target === overlay) overlay.style.display = "none";
+    });
+
+    speakReplyBtn.addEventListener("click", function(){
+      const last = getLastAiText();
+      if(last){
+        enableVoiceReading(last, null);
+        statusBar.textContent = "🔊 Dost bol raha hai...";
+      } else {
+        assistantIntro();
+      }
+    });
+
+    stopSpeakBtn.addEventListener("click", function(){
+      pauseVoiceAtCurrent();
+      statusBar.textContent = "⏹ Awaaz rok di gayi.";
+    });
+
+    micListenBtn.addEventListener("click", function(){
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if(!SR){
+        statusBar.textContent = "Is browser mein speech input available nahi hai — type karke baat karo.";
+        return;
+      }
+      try{
+        const rec = new SR();
+        rec.lang = "hi-IN";
+        rec.interimResults = false;
+        statusBar.textContent = "🎤 Sun raha hoon, bolo...";
+        rec.onresult = function(ev){
+          const spoken = (ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || "";
+          if(spoken.trim()){
+            liveInput.value = spoken.trim();
+            sendLiveBtn.click();
+          }
+        };
+        rec.onerror = function(){
+          statusBar.textContent = "🎤 Voice input cancel ya error — type karke bhej sakte ho.";
+        };
+        rec.start();
+      }catch(e){
+        statusBar.textContent = "🎤 Mic start nahi ho paya.";
+      }
+    });
+
+    async function handleLiveSend(){
+      const q = liveInput.value.trim();
+      if(!q) return;
+      liveInput.value = "";
+      if(!currentChat()) ensureNewChat();
+      const c = currentChat();
+      if(!c) return;
+      currentId = c.id;
+      if(!Array.isArray(c.messages)) c.messages = [];
+      c.messages.push({ role: "user", parts: [{ text: q }] });
+      if(c.messages.length === 1 || c.title === "New Chat"){
+        c.title = q.slice(0, 30);
+      }
+      renderMainMessages();
+      renderLiveMessagesBox(msgBox);
+      statusBar.textContent = "💭 Dost soch raha hai...";
+      try{
+        const contents = c.messages.slice(-16).map(function(m){
+          return { role: (m.role === "model" ? "model" : "user"), parts: m.parts };
+        });
+        const reply = await geminiCall(PERSONA, contents);
+        c.messages.push({ role: "model", parts: [{ text: reply }] });
+        c.lastActive = Date.now();
+        saveState();
+        renderHistory();
+        renderMainMessages();
+        renderLiveMessagesBox(msgBox);
+        statusBar.textContent = "🔊 Dost bol raha hai...";
+        enableVoiceReading(reply, null);
+      }catch(err){
+        const errMsg = "⚠️ " + (err && err.message ? err.message : String(err));
+        c.messages.push({ role: "model", parts: [{ text: errMsg }] });
+        saveState();
+        renderMainMessages();
+        renderLiveMessagesBox(msgBox);
+        statusBar.textContent = errMsg;
+      }
+    }
+
+    sendLiveBtn.addEventListener("click", handleLiveSend);
+    liveInput.addEventListener("keydown", function(e){
+      if(e.key === "Enter" && !e.shiftKey){
+        e.preventDefault();
+        handleLiveSend();
+      }
+    });
+
+    liveModalEl = overlay;
+  }
+
+  renderLiveMessagesBox(liveModalEl.querySelector(".live-dost-msgs"));
+  liveModalEl.style.display = "flex";
+}
+
+/* ================= BUBBLES ================= */
 function makeBubble(container, role){
   if(!container) return null;
   const div = document.createElement("div");
@@ -477,18 +931,7 @@ function startIdleWatcher(){
 
 /* ================= VOICE ================= */
 function speakText(text){
-  try{
-    if(!window.speechSynthesis || !text) return;
-    window.speechSynthesis.cancel();
-    resetSpeakerUi();
-    const cleaned = cleanSpeechText(text);
-    if(!cleaned) return;
-    const u = new SpeechSynthesisUtterance(cleaned);
-    u.lang = "hi-IN"; u.rate = 1.02;
-    u.onend = function(){ resetSpeakerUi(); };
-    u.onerror = function(){ resetSpeakerUi(); };
-    window.speechSynthesis.speak(u);
-  }catch(e){}
+  enableVoiceReading(text, null);
 }
 
 function getLastAiText(){
@@ -507,15 +950,6 @@ function getLastAiText(){
   return "";
 }
 
-function speakLastReplyOrIntro(){
-  const lastReply = getLastAiText();
-  if(lastReply){
-    speakText(lastReply);
-  } else {
-    assistantIntro();
-  }
-}
-
 function assistantIntro(){
   const line = "Main hoon RAM Bhai ka personal AI assistant! Main aapki kya madad kar sakta hun? Main insano ki feelings samajhta hun, aur duniya ka koi bhi sawal ho — turant seedha jawab dunga!";
   ensureNewChat();
@@ -524,7 +958,7 @@ function assistantIntro(){
     c.messages.push({ role: "model", parts: [{ text: line }] });
     renderMainMessages(); saveState(); renderHistory();
   }
-  speakText(line);
+  enableVoiceReading(line, null);
 }
 
 /* ================= AI CUSTOM KEYBOARD 🎹 ================= */
@@ -1040,8 +1474,14 @@ function bindEvents(){
     ui.aiKeyboard.addEventListener("click", handleKbChipFill);
   }
 
-  /* --- Voice assistant --- */
-  if(ui.assistantToggle) ui.assistantToggle.addEventListener("click", speakLastReplyOrIntro);
+  /* --- Right side user / assistant button -> Live Dost --- */
+  const rightUserBtn = ui.assistantToggle || gbi("userBtn") || gbi("profileBtn");
+  if(rightUserBtn){
+    rightUserBtn.addEventListener("click", function(e){
+      e.stopPropagation();
+      openLiveDostModal();
+    });
+  }
 
   /* --- Tool modal --- */
   if(ui.toolBtn) ui.toolBtn.addEventListener("click", function(){
