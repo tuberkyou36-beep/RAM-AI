@@ -44,6 +44,7 @@ let crackContext = "";
 let idleTimer = null;
 let awaySince = null;
 let kbShift = false;
+let activeSpeakBtn = null;
 
 /* ================= DOM ================= */
 const ui = {};
@@ -117,18 +118,109 @@ async function geminiCall(systemPrompt, contents){
   throw new Error(lastErr);
 }
 
-/* ================= BUBBLES ================= */
+/* ================= BUBBLES & SPEAKER ================= */
+function resetSpeakerUi(){
+  if(activeSpeakBtn){
+    activeSpeakBtn.classList.remove("speaking");
+    activeSpeakBtn.setAttribute("aria-label", "Read aloud");
+    activeSpeakBtn.title = "Bolkar suno";
+    activeSpeakBtn.textContent = "🔊";
+    activeSpeakBtn = null;
+  }
+}
+
+function cleanSpeechText(raw){
+  return String(raw || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[*_`#>-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function toggleSpeakBubbleText(text, btn){
+  try{
+    if(!window.speechSynthesis) return;
+    const cleaned = cleanSpeechText(text);
+    if(!cleaned) return;
+
+    const isSamePlaying = !!(btn && activeSpeakBtn === btn && window.speechSynthesis.speaking);
+    window.speechSynthesis.cancel();
+    resetSpeakerUi();
+    if(isSamePlaying) return;
+
+    const u = new SpeechSynthesisUtterance(cleaned);
+    u.lang = "hi-IN";
+    u.rate = 1.02;
+
+    if(btn){
+      activeSpeakBtn = btn;
+      btn.classList.add("speaking");
+      btn.setAttribute("aria-label", "Stop reading");
+      btn.title = "Rokne ke liye dabao";
+      btn.textContent = "⏹";
+    }
+
+    u.onend = function(){ resetSpeakerUi(); };
+    u.onerror = function(){ resetSpeakerUi(); };
+    window.speechSynthesis.speak(u);
+  }catch(e){
+    resetSpeakerUi();
+  }
+}
+
+function attachAiSpeaker(bubble, getTextFn){
+  if(!bubble || !getTextFn) return;
+  let bar = bubble.querySelector(".msg-actions");
+  if(!bar){
+    bar = document.createElement("div");
+    bar.className = "msg-actions";
+    bar.style.display = "flex";
+    bar.style.justifyContent = "flex-end";
+    bar.style.marginTop = "6px";
+    bubble.appendChild(bar);
+  }
+  let spkBtn = bar.querySelector(".msg-speak-btn");
+  if(!spkBtn){
+    spkBtn = document.createElement("button");
+    spkBtn.type = "button";
+    spkBtn.className = "msg-speak-btn";
+    spkBtn.setAttribute("aria-label", "Read aloud");
+    spkBtn.title = "Bolkar suno";
+    spkBtn.textContent = "🔊";
+    spkBtn.style.background = "transparent";
+    spkBtn.style.border = "none";
+    spkBtn.style.cursor = "pointer";
+    spkBtn.style.fontSize = "15px";
+    spkBtn.style.padding = "2px 6px";
+    spkBtn.style.opacity = "0.85";
+    bar.appendChild(spkBtn);
+  }
+  spkBtn.onclick = function(e){
+    e.stopPropagation();
+    toggleSpeakBubbleText(getTextFn(), spkBtn);
+  };
+}
+
 function makeBubble(container, role){
   if(!container) return null;
   const div = document.createElement("div");
   div.className = "msg " + (role === "user" ? "user" : "ai");
+  const body = document.createElement("div");
+  body.className = "msg-body";
+  div.appendChild(body);
   container.appendChild(div);
   container.scrollTop = container.scrollHeight;
   return div;
 }
 
+function getBubbleBody(bubble){
+  if(!bubble) return null;
+  return bubble.querySelector(".msg-body") || bubble;
+}
+
 function renderMediaPart(part, bubble){
-  if(!bubble) return;
+  const target = getBubbleBody(bubble);
+  if(!target) return;
   const mime = part.inlineData.mimeType || "image/png";
   let media = null;
   if(mime.indexOf("image") === 0) media = document.createElement("img");
@@ -136,12 +228,12 @@ function renderMediaPart(part, bubble){
   else{
     const s = document.createElement("div");
     s.textContent = "📎 " + mime;
-    bubble.appendChild(s);
+    target.appendChild(s);
     return;
   }
   media.src = "data:" + mime + ";base64," + part.inlineData.data;
   media.style.maxWidth = "230px";
-  bubble.appendChild(media);
+  target.appendChild(media);
 }
 
 /* ================= MAIN CHAT HISTORY ================= */
@@ -219,15 +311,21 @@ function renderMainMessages(){
   c.messages.forEach(function(m){
     if(!m) return;
     const b = makeBubble(ui.messages, m.role);
-    if(!b) return;
+    const body = getBubbleBody(b);
+    if(!b || !body) return;
+    let msgText = "";
     (m.parts || []).forEach(function(p){
       if(!p) return;
       if(typeof p.text === "string"){
-        b.textContent += (b.textContent ? "\n" : "") + p.text;
+        body.textContent += (body.textContent ? "\n" : "") + p.text;
+        msgText += (msgText ? "\n" : "") + p.text;
       } else if(p.inlineData){
         renderMediaPart(p, b);
       }
     });
+    if(m.role !== "user" && msgText.trim()){
+      attachAiSpeaker(b, function(){ return msgText; });
+    }
   });
   ui.messages.scrollTop = ui.messages.scrollHeight;
 }
@@ -310,6 +408,7 @@ async function sendMain(){
   setPendingChip(null);
 
   const tb = makeBubble(ui.messages, "ai");
+  const tBody = getBubbleBody(tb);
   if(tb) tb.classList.add("typing");
 
   try{
@@ -320,14 +419,20 @@ async function sendMain(){
     if(contents.length === 0) contents.push({ role: "user", parts: [{ text: "Hello" }] });
 
     const answer = await geminiCall(PERSONA, contents);
-    if(tb) tb.remove();
+    if(tb){
+      tb.classList.remove("typing");
+      if(tBody) tBody.textContent = answer;
+      attachAiSpeaker(tb, function(){ return answer; });
+    }
     c.messages.push({ role: "model", parts: [{ text: answer }] });
-    renderMainMessages();
   }catch(e){
-    if(tb) tb.remove();
     const errTxt = "⚠️ " + (e && e.message ? e.message : String(e));
+    if(tb){
+      tb.classList.remove("typing");
+      if(tBody) tBody.textContent = errTxt;
+      attachAiSpeaker(tb, function(){ return errTxt; });
+    }
     c.messages.push({ role: "model", parts: [{ text: errTxt }] });
-    renderMainMessages();
   }
 
   c.lastActive = Date.now();
@@ -375,8 +480,13 @@ function speakText(text){
   try{
     if(!window.speechSynthesis || !text) return;
     window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
+    resetSpeakerUi();
+    const cleaned = cleanSpeechText(text);
+    if(!cleaned) return;
+    const u = new SpeechSynthesisUtterance(cleaned);
     u.lang = "hi-IN"; u.rate = 1.02;
+    u.onend = function(){ resetSpeakerUi(); };
+    u.onerror = function(){ resetSpeakerUi(); };
     window.speechSynthesis.speak(u);
   }catch(e){}
 }
@@ -663,6 +773,7 @@ async function sendTool(){
   ui.toolInput.value = "";
 
   const tb = makeBubble(ui.toolMessages, "ai");
+  const tBody = getBubbleBody(tb);
   if(tb) tb.classList.add("typing");
 
   const sys = PERSONA + "\n\nCRACK-TOOL MODE. Analysis report:\n" + (toolContext || "[no file analyzed]") +
@@ -674,10 +785,19 @@ async function sendTool(){
 
   try{
     const txt = await geminiCall(sys, [{ role: "user", parts: [{ text: convo + "\n\nAb jawab do:" }] }]);
-    if(tb){ tb.classList.remove("typing"); tb.textContent = txt; }
+    if(tb){
+      tb.classList.remove("typing");
+      if(tBody) tBody.textContent = txt;
+      attachAiSpeaker(tb, function(){ return txt; });
+    }
     toolChat.push({ role: "model", text: txt });
   }catch(e){
-    if(tb){ tb.classList.remove("typing"); tb.textContent = "⚠️ " + (e && e.message ? e.message : String(e)); }
+    const errTxt = "⚠️ " + (e && e.message ? e.message : String(e));
+    if(tb){
+      tb.classList.remove("typing");
+      if(tBody) tBody.textContent = errTxt;
+      attachAiSpeaker(tb, function(){ return errTxt; });
+    }
   }
   saveState();
 }
@@ -687,7 +807,12 @@ function renderToolMessages(){
   ui.toolMessages.innerHTML = "";
   toolChat.forEach(function(m){
     const b = makeBubble(ui.toolMessages, m.role);
-    if(b) b.textContent = m.text || "";
+    const body = getBubbleBody(b);
+    const txt = m.text || "";
+    if(body) body.textContent = txt;
+    if(b && m.role !== "user" && txt.trim()){
+      attachAiSpeaker(b, function(){ return txt; });
+    }
   });
   ui.toolMessages.scrollTop = ui.toolMessages.scrollHeight;
 }
@@ -698,7 +823,12 @@ function renderCrackMessages(){
   ui.crackMessages.innerHTML = "";
   crackChat.forEach(function(m){
     const b = makeBubble(ui.crackMessages, m.role);
-    if(b) b.textContent = m.text || "";
+    const body = getBubbleBody(b);
+    const txt = m.text || "";
+    if(body) body.textContent = txt;
+    if(b && m.role !== "user" && txt.trim()){
+      attachAiSpeaker(b, function(){ return txt; });
+    }
   });
   ui.crackMessages.scrollTop = ui.crackMessages.scrollHeight;
 }
@@ -791,6 +921,7 @@ async function sendCrack(){
   ui.crackInput.value = "";
 
   const tb = makeBubble(ui.crackMessages, "ai");
+  const tBody = getBubbleBody(tb);
   if(tb) tb.classList.add("typing");
   crackBusy = true;
 
@@ -803,10 +934,19 @@ async function sendCrack(){
 
   try{
     const txt = await geminiCall(CRACK_PERSONA, [{ role: "user", parts: [{ text: prompt }] }]);
-    if(tb){ tb.classList.remove("typing"); tb.textContent = txt; }
+    if(tb){
+      tb.classList.remove("typing");
+      if(tBody) tBody.textContent = txt;
+      attachAiSpeaker(tb, function(){ return txt; });
+    }
     crackChat.push({ role: "model", text: txt });
   }catch(e){
-    if(tb){ tb.classList.remove("typing"); tb.textContent = "⚠️ " + (e && e.message ? e.message : String(e)); }
+    const errTxt = "⚠️ " + (e && e.message ? e.message : String(e));
+    if(tb){
+      tb.classList.remove("typing");
+      if(tBody) tBody.textContent = errTxt;
+      attachAiSpeaker(tb, function(){ return errTxt; });
+    }
   }
   crackBusy = false;
   if(ui.crackMessages) ui.crackMessages.scrollTop = ui.crackMessages.scrollHeight;
