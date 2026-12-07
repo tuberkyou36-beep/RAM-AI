@@ -1,9 +1,13 @@
 {
-  "name": "RAM-AI",
-  "short_name": "RAM-AI",
-  "start_url": "./index.html",
-  "display": "standalone",
-  "background_color": "#0d0f13",
-  "theme_color": "#10a37f",
-  "icons": []
+  "name": "ram-ai",
+  "version": "1.0.0",
+  "description": "RAM-AI - Personal Cheat/Mod-Menu Dev & Code Assistant with LIB Crack AI",
+  "main": "start.js",
+  "scripts": {
+    "start": "node start.js"
+  },
+  "engines": { "node": ">=16" },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
 }
