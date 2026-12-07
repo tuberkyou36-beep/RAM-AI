@@ -1,29 +1,24 @@
-# RAM GPT — Personal AI
+# ⚡ RAM-AI — Personal AI Assistant
 
-## Run locally
+## 💻 Local Run
+1. `npm install`
+2. `GOOGLE_API_KEY broswer me daalo (Settings popup)`
+3. `npm start` → http://localhost:3000
 
-1. Install Node.js 18 or newer.
-2. Extract the ZIP archive.
-3. Open a terminal in the `RAM-GPT` folder.
-4. Run `npm start`.
-5. Open `http://localhost:3000` in your browser.
-6. On first launch, create the local owner-lock password.
-7. Open Settings, enter your Gemini API key, and save it.
+## 🌐 GitHub Pages Live (FREE, no server needed)
+1. Repo upload karo
+2. Settings → Pages → Branch: `main` → Save
+3. `username.github.io/repo-name` par RAM-AI live!
+   *(GitHub Pages static hai, server.js skip hota hai — app.js browser se direct Gemini API bulata hai ✅)*
 
-No npm packages are required by the local static server. The APK/ZIP analyzer loads JSZip from its CDN, so an internet connection is needed for that feature. Gemini chat also requires internet access and a valid API key.
+## 🔑 API Key
+https://aistudio.google.com/app/apikey → Free Gemini key → App me Settings popup me paste karo.
+Key sirf browser localStorage me rahti hai.
 
-## Included tools
-
-- AI chat, local chat history, voice input
-- HTML/JavaScript code runner
-- Photo filters and image download
-- Audio/video playback, speed and volume controls, video snapshots, microphone recording
-- APK/ZIP structure overview
-- Local owner-lock screen
-
-## Important notes
-
-- The owner lock is a browser-side convenience gate, not production-grade authentication. Do not expose sensitive data using this static app on a public network.
-- The Gemini API key is stored in the browser's local storage. Use a private device and do not share the browser profile.
-- The APK analyzer reports archive structure; it is not a full decompiler or a tool to bypass protections.
-- The original `server.js` file is retained. `npm start` uses `start.js` to serve the web application because the original `server.js` contains browser-side application logic rather than a Node HTTP server.
+## ✨ Features
+- ChatGPT-jaisa dark UI, streaming-fast answers
+- ☰ Sidebar: chat history + resume + new chat
+- 1-min inactive → chat auto-archive (history me safe)
+- 🎙️ Right-side voice toggle — voice intro bolta hai
+- 🛠️ Tool icon: APK/LIB/DEX/SO upload → REAL ZIP analysis → packer detection (SecNeo, Jiagu, Ijiami, DexGuard, Bangcle...) → crack-mode AI steps
+- ＋ menu: Photo / File / Video attach
