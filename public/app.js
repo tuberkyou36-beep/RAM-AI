@@ -10,8 +10,7 @@ function gbi(id){ return document.getElementById(id) || null; }
 /* ================= CONFIG ================= */
 const MODELS = [
   "gemini-3.8-flash",
-  "gemini-3.8-flash-lite",
-  "gemini-2.5-flash"
+  "gemini-3.5-flash-lite"
 ];
 const LS_KEY = "ramai_gemini_key";
 const LS_CHATS = "ramai_chats";
@@ -75,7 +74,7 @@ async function geminiCall(systemPrompt, contents){
 
   for(let m = 0; m < MODELS.length; m++){
     const activeModel = MODELS[m];
-    for(let attempt = 1; attempt <= 2; attempt++){
+    for(let attempt = 1; attempt <= 3; attempt++){
       let r, data;
       try{
         r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(activeModel) + ":generateContent?key=" + encodeURIComponent(apiKey), {
@@ -86,7 +85,7 @@ async function geminiCall(systemPrompt, contents){
         data = await r.json().catch(function(){ return null; });
       }catch(netErr){
         lastErr = "Network fail: " + (netErr && netErr.message ? netErr.message : netErr);
-        await sleep(1200 * attempt);
+        await sleep(1500 * attempt);
         continue;
       }
 
@@ -104,7 +103,7 @@ async function geminiCall(systemPrompt, contents){
       lastErr = "API Error: " + em;
 
       if(r.status === 503 || r.status === 429 || /high demand|overloaded|unavailable/i.test(em)){
-        await sleep(1500 * attempt);
+        await sleep(2000 * attempt);
         continue;
       }
       if(r.status === 404 || /not found|no longer available/i.test(em)){
@@ -206,7 +205,6 @@ function renderHistory(){
 function renderMainMessages(){
   if(!ui.messages || !ui.welcome) return;
   const c = currentChat();
-  const fresh = ui.messages.querySelector(".welcome-holder");
 
   /* purane bubbles hatao (welcome ko bachao) */
   Array.from(ui.messages.children).forEach(function(child){
