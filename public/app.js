@@ -45,7 +45,7 @@ let idleTimer = null;
 let awaySince = null;
 let kbShift = false;
 
-/* Voice chunk & pop-up state */
+/* Voice chunk, pop-up & continuous live dost state */
 let voiceChunks = [];
 let voiceChunkIdx = 0;
 let voiceActive = false;
@@ -53,6 +53,12 @@ let voicePaused = false;
 let activeSpeakBtn = null;
 let voicePopupEl = null;
 let liveModalEl = null;
+
+let liveSessionActive = false;
+let liveRecognition = null;
+let liveListening = false;
+let liveSending = false;
+let liveOnFinishSpeakCallback = null;
 
 /* ================= DOM ================= */
 const ui = {};
@@ -159,6 +165,7 @@ function stopVoiceCompletely(){
   voicePaused = false;
   voiceChunks = [];
   voiceChunkIdx = 0;
+  liveOnFinishSpeakCallback = null;
   try{
     if(window.speechSynthesis) window.speechSynthesis.cancel();
   }catch(e){}
@@ -169,6 +176,7 @@ function stopVoiceCompletely(){
 function pauseVoiceAtCurrent(){
   if(!voiceActive) return;
   voicePaused = true;
+  liveOnFinishSpeakCallback = null;
   try{
     if(window.speechSynthesis) window.speechSynthesis.cancel();
   }catch(e){}
@@ -178,11 +186,15 @@ function pauseVoiceAtCurrent(){
 function speakNextChunk(){
   if(!voiceActive || voicePaused) return;
   if(!window.speechSynthesis){
+    const cb = liveOnFinishSpeakCallback;
     stopVoiceCompletely();
+    if(typeof cb === "function") cb();
     return;
   }
   if(voiceChunkIdx >= voiceChunks.length){
+    const cb = liveOnFinishSpeakCallback;
     stopVoiceCompletely();
+    if(typeof cb === "function") cb();
     return;
   }
   const sentence = voiceChunks[voiceChunkIdx];
@@ -202,13 +214,18 @@ function speakNextChunk(){
   try{
     window.speechSynthesis.speak(u);
   }catch(e){
+    const cb = liveOnFinishSpeakCallback;
     stopVoiceCompletely();
+    if(typeof cb === "function") cb();
   }
 }
 
-function enableVoiceReading(text, btn){
+function enableVoiceReading(text, btn, onDone){
   const chunks = splitIntoChunks(text);
-  if(!chunks.length) return;
+  if(!chunks.length){
+    if(typeof onDone === "function") onDone();
+    return;
+  }
 
   const isSameBtn = !!(btn && activeSpeakBtn === btn);
   if(!isSameBtn){
@@ -221,6 +238,7 @@ function enableVoiceReading(text, btn){
   }
 
   activeSpeakBtn = btn || activeSpeakBtn;
+  liveOnFinishSpeakCallback = (typeof onDone === "function") ? onDone : null;
   voiceActive = true;
   voicePaused = false;
   syncVoiceButtons();
@@ -273,7 +291,7 @@ function ensureVoicePopup(){
     const textFn = pop._getTextFn;
     const btnRef = pop._anchorBtn;
     const txt = typeof textFn === "function" ? textFn() : "";
-    enableVoiceReading(txt, btnRef);
+    enableVoiceReading(txt, btnRef, null);
     hideVoicePopup();
   });
 
@@ -380,7 +398,153 @@ function attachAiSpeaker(bubble, getTextFn){
   };
 }
 
-/* ================= LIVE DOST ASSISTANT MODAL ================= */
+/* ================= LIVE DOST CONVERSATION LOOP ================= */
+function setLiveStatus(msg){
+  if(!liveModalEl) return;
+  const st = liveModalEl.querySelector(".live-dost-status");
+  if(st) st.textContent = msg;
+}
+
+function stopLiveRecognitionOnly(){
+  liveListening = false;
+  if(liveRecognition){
+    try{
+      liveRecognition.onresult = null;
+      liveRecognition.onerror = null;
+      liveRecognition.onend = null;
+      liveRecognition.stop();
+    }catch(e){}
+    liveRecognition = null;
+  }
+}
+
+function stopLiveDostSession(){
+  liveSessionActive = false;
+  liveSending = false;
+  stopLiveRecognitionOnly();
+  pauseVoiceAtCurrent();
+  setLiveStatus("⏹ Live conversation band kar diya gaya.");
+}
+
+function startLiveMicTurn(){
+  if(!liveSessionActive || liveSending || voiceActive) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){
+    setLiveStatus("Is browser mein mic speech recognition nahi chal raha — neeche type karke baat karo.");
+    return;
+  }
+  stopLiveRecognitionOnly();
+  try{
+    const rec = new SR();
+    liveRecognition = rec;
+    rec.lang = "hi-IN";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    liveListening = true;
+    setLiveStatus("🎤 Dost sun raha hai... ab bolo!");
+
+    rec.onresult = function(ev){
+      liveListening = false;
+      const spoken = (ev && ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || "";
+      const cleanSpoken = spoken.trim();
+      if(cleanSpoken){
+        sendLiveDostMessage(cleanSpoken);
+      } else if(liveSessionActive && !voiceActive && !liveSending){
+        setTimeout(startLiveMicTurn, 250);
+      }
+    };
+
+    rec.onerror = function(ev){
+      liveListening = false;
+      const errCode = ev && ev.error ? ev.error : "";
+      if(!liveSessionActive) return;
+      if(errCode === "not-allowed" || errCode === "service-not-allowed"){
+        setLiveStatus("🎤 Mic permission allow karo ya neeche type karke baat karo.");
+        return;
+      }
+      if(!voiceActive && !liveSending){
+        setTimeout(function(){
+          if(liveSessionActive && !voiceActive && !liveSending) startLiveMicTurn();
+        }, 500);
+      }
+    };
+
+    rec.onend = function(){
+      liveListening = false;
+      if(liveSessionActive && !voiceActive && !liveSending){
+        setTimeout(function(){
+          if(liveSessionActive && !voiceActive && !liveSending) startLiveMicTurn();
+        }, 250);
+      }
+    };
+
+    rec.start();
+  }catch(e){
+    liveListening = false;
+    setLiveStatus("🎤 Mic start nahi ho paya — neeche type karke baat karo.");
+  }
+}
+
+async function sendLiveDostMessage(text){
+  const q = String(text || "").trim();
+  if(!q || liveSending) return;
+
+  stopLiveRecognitionOnly();
+  pauseVoiceAtCurrent();
+  liveSending = true;
+
+  if(!currentChat()) ensureNewChat();
+  const c = currentChat();
+  if(!c){
+    liveSending = false;
+    return;
+  }
+  currentId = c.id;
+  if(!Array.isArray(c.messages)) c.messages = [];
+  c.messages.push({ role: "user", parts: [{ text: q }] });
+  if(c.messages.length === 1 || c.title === "New Chat"){
+    c.title = q.slice(0, 30);
+  }
+
+  renderMainMessages();
+  if(liveModalEl) renderLiveMessagesBox(liveModalEl.querySelector(".live-dost-msgs"));
+  setLiveStatus("💭 Dost aapki baat sun kar jawab soch raha hai...");
+
+  try{
+    const contents = c.messages.slice(-16).map(function(m){
+      return { role: (m.role === "model" ? "model" : "user"), parts: m.parts };
+    });
+    const reply = await geminiCall(PERSONA, contents);
+    c.messages.push({ role: "model", parts: [{ text: reply }] });
+    c.lastActive = Date.now();
+    saveState();
+    renderHistory();
+    renderMainMessages();
+    if(liveModalEl) renderLiveMessagesBox(liveModalEl.querySelector(".live-dost-msgs"));
+
+    liveSending = false;
+    setLiveStatus("🔊 Dost bol raha hai...");
+    enableVoiceReading(reply, null, function(){
+      if(liveSessionActive && !liveSending){
+        startLiveMicTurn();
+      }
+    });
+  }catch(err){
+    const errMsg = "⚠️ " + (err && err.message ? err.message : String(err));
+    c.messages.push({ role: "model", parts: [{ text: errMsg }] });
+    saveState();
+    renderMainMessages();
+    if(liveModalEl) renderLiveMessagesBox(liveModalEl.querySelector(".live-dost-msgs"));
+    liveSending = false;
+    setLiveStatus(errMsg);
+    if(liveSessionActive){
+      setTimeout(function(){
+        if(liveSessionActive && !voiceActive && !liveSending) startLiveMicTurn();
+      }, 600);
+    }
+  }
+}
+
 function renderLiveMessagesBox(box){
   if(!box) return;
   box.innerHTML = "";
@@ -388,7 +552,7 @@ function renderLiveMessagesBox(box){
   const list = (c && Array.isArray(c.messages)) ? c.messages : [];
   if(!list.length){
     const empty = document.createElement("div");
-    empty.textContent = "Dost, bol kya scene hai? Baat shuru karo ya niche type karo.";
+    empty.textContent = "Dost, bol kya scene hai? Live baat shuru ho gayi hai ya neeche type karo.";
     empty.style.opacity = "0.75";
     empty.style.fontSize = "13px";
     box.appendChild(empty);
@@ -410,7 +574,7 @@ function renderLiveMessagesBox(box){
   box.scrollTop = box.scrollHeight;
 }
 
-function openLiveDostModal(){
+function openLiveDostModal(autoStartLive){
   if(!liveModalEl){
     const overlay = document.createElement("div");
     overlay.id = "ramaiLiveDostModal";
@@ -461,7 +625,7 @@ function openLiveDostModal(){
 
     const statusBar = document.createElement("div");
     statusBar.className = "live-dost-status";
-    statusBar.textContent = "Dost ready hai — baat karo ya message bhejo.";
+    statusBar.textContent = "Dost live hai — baat karo ya message bhejo.";
     statusBar.style.fontSize = "12px";
     statusBar.style.color = "#86efac";
 
@@ -552,98 +716,52 @@ function openLiveDostModal(){
     document.body.appendChild(overlay);
 
     closeBtn.addEventListener("click", function(){
+      stopLiveDostSession();
       overlay.style.display = "none";
     });
     overlay.addEventListener("click", function(e){
-      if(e.target === overlay) overlay.style.display = "none";
+      if(e.target === overlay){
+        stopLiveDostSession();
+        overlay.style.display = "none";
+      }
     });
 
     speakReplyBtn.addEventListener("click", function(){
+      liveSessionActive = true;
       const last = getLastAiText();
       if(last){
-        enableVoiceReading(last, null);
-        statusBar.textContent = "🔊 Dost bol raha hai...";
+        setLiveStatus("🔊 Dost bol raha hai...");
+        enableVoiceReading(last, null, function(){
+          if(liveSessionActive && !liveSending) startLiveMicTurn();
+        });
       } else {
         assistantIntro();
       }
     });
 
     stopSpeakBtn.addEventListener("click", function(){
-      pauseVoiceAtCurrent();
-      statusBar.textContent = "⏹ Awaaz rok di gayi.";
+      stopLiveDostSession();
     });
 
     micListenBtn.addEventListener("click", function(){
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if(!SR){
-        statusBar.textContent = "Is browser mein speech input available nahi hai — type karke baat karo.";
-        return;
-      }
-      try{
-        const rec = new SR();
-        rec.lang = "hi-IN";
-        rec.interimResults = false;
-        statusBar.textContent = "🎤 Sun raha hoon, bolo...";
-        rec.onresult = function(ev){
-          const spoken = (ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || "";
-          if(spoken.trim()){
-            liveInput.value = spoken.trim();
-            sendLiveBtn.click();
-          }
-        };
-        rec.onerror = function(){
-          statusBar.textContent = "🎤 Voice input cancel ya error — type karke bhej sakte ho.";
-        };
-        rec.start();
-      }catch(e){
-        statusBar.textContent = "🎤 Mic start nahi ho paya.";
-      }
+      liveSessionActive = true;
+      pauseVoiceAtCurrent();
+      startLiveMicTurn();
     });
 
-    async function handleLiveSend(){
+    function triggerManualLiveSend(){
       const q = liveInput.value.trim();
       if(!q) return;
       liveInput.value = "";
-      if(!currentChat()) ensureNewChat();
-      const c = currentChat();
-      if(!c) return;
-      currentId = c.id;
-      if(!Array.isArray(c.messages)) c.messages = [];
-      c.messages.push({ role: "user", parts: [{ text: q }] });
-      if(c.messages.length === 1 || c.title === "New Chat"){
-        c.title = q.slice(0, 30);
-      }
-      renderMainMessages();
-      renderLiveMessagesBox(msgBox);
-      statusBar.textContent = "💭 Dost soch raha hai...";
-      try{
-        const contents = c.messages.slice(-16).map(function(m){
-          return { role: (m.role === "model" ? "model" : "user"), parts: m.parts };
-        });
-        const reply = await geminiCall(PERSONA, contents);
-        c.messages.push({ role: "model", parts: [{ text: reply }] });
-        c.lastActive = Date.now();
-        saveState();
-        renderHistory();
-        renderMainMessages();
-        renderLiveMessagesBox(msgBox);
-        statusBar.textContent = "🔊 Dost bol raha hai...";
-        enableVoiceReading(reply, null);
-      }catch(err){
-        const errMsg = "⚠️ " + (err && err.message ? err.message : String(err));
-        c.messages.push({ role: "model", parts: [{ text: errMsg }] });
-        saveState();
-        renderMainMessages();
-        renderLiveMessagesBox(msgBox);
-        statusBar.textContent = errMsg;
-      }
+      liveSessionActive = true;
+      sendLiveDostMessage(q);
     }
 
-    sendLiveBtn.addEventListener("click", handleLiveSend);
+    sendLiveBtn.addEventListener("click", triggerManualLiveSend);
     liveInput.addEventListener("keydown", function(e){
       if(e.key === "Enter" && !e.shiftKey){
         e.preventDefault();
-        handleLiveSend();
+        triggerManualLiveSend();
       }
     });
 
@@ -652,6 +770,11 @@ function openLiveDostModal(){
 
   renderLiveMessagesBox(liveModalEl.querySelector(".live-dost-msgs"));
   liveModalEl.style.display = "flex";
+
+  if(autoStartLive){
+    liveSessionActive = true;
+    startLiveMicTurn();
+  }
 }
 
 function hideGiantMicAndMountComposerLiveBtn(){
@@ -682,7 +805,7 @@ function hideGiantMicAndMountComposerLiveBtn(){
 
   waveBtn.addEventListener("click", function(e){
     e.stopPropagation();
-    openLiveDostModal();
+    openLiveDostModal(true);
   });
 
   if(ui.sendBtn && ui.sendBtn.parentElement === ui.userInput.parentElement){
@@ -969,7 +1092,7 @@ function startIdleWatcher(){
 
 /* ================= VOICE ================= */
 function speakText(text){
-  enableVoiceReading(text, null);
+  enableVoiceReading(text, null, null);
 }
 
 function getLastAiText(){
@@ -996,7 +1119,9 @@ function assistantIntro(){
     c.messages.push({ role: "model", parts: [{ text: line }] });
     renderMainMessages(); saveState(); renderHistory();
   }
-  enableVoiceReading(line, null);
+  enableVoiceReading(line, null, function(){
+    if(liveSessionActive && !liveSending) startLiveMicTurn();
+  });
 }
 
 /* ================= AI CUSTOM KEYBOARD 🎹 ================= */
@@ -1512,7 +1637,7 @@ function bindEvents(){
     ui.aiKeyboard.addEventListener("click", handleKbChipFill);
   }
 
-  /* --- Hide giant mic & mount clean live waveform button --- */
+  /* --- Hide giant mic & mount instant Live Dost waveform button --- */
   hideGiantMicAndMountComposerLiveBtn();
 
   /* --- Tool modal --- */
