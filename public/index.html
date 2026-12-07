@@ -34,7 +34,7 @@
 <main class="chat-area">
   <div id="welcome" class="welcome">
     <h1>⚡ RAM-AI</h1>
-    <p>Ram Bhai ka personal AI. Unreal Engine cheat, mod menu, coding, hack (educational) — kisi bhi sawal ka turant jawab.</p>
+    <p>Ram Bhai ka personal AI. Unreal Engine cheat, mod menu, coding, LIB crack — kisi bhi sawal ka turant jawab.</p>
   </div>
   <div id="messages" class="messages"></div>
 
@@ -56,17 +56,19 @@
 <!-- ===== VOICE ASSISTANT TOGGLE (Right Side) ===== -->
 <button id="assistantToggle" class="assistant-toggle">🎙️</button>
 
-<!-- ===== TOOL MODAL (APK / LIB / Crack Zone) ===== -->
+<!-- ===== TOOL MODAL (Crack Tool Box) ===== -->
 <section id="toolModal" class="tool-modal hidden">
   <div class="tool-inner">
     <div class="tool-head">
       <strong>🛠️ Crack Tool Box <small>(Sirf APK · LIB · Files — No Photo)</small></strong>
+      <button id="crackOpenBtn" class="mini-btn crack-open-btn">🔧 LIB Crack AI</button>
       <button id="toolClose" class="icon-btn">✕</button>
     </div>
 
     <label class="drop-zone" id="dropZone">
       <input type="file" id="toolFile" accept=".apk,.jar,.dex,.so,.lib,.zip" hidden />
-      📦 APK / .SO / .LIB / .DEX / .ZIP upload karo<br><small>Analyze → Protector Detect → AI Solution</small>
+      📦 APK / .SO / .LIB / .DEX / .ZIP upload karo<br>
+      <small>Analyze → Protector Detect → AI Solution</small>
     </label>
     <div id="fileReport" class="file-report"></div>
 
@@ -79,13 +81,41 @@
   </div>
 </section>
 
+<!-- ===== LIB CRACK AI MODAL ===== -->
+<section id="crackModal" class="tool-modal hidden">
+  <div class="tool-inner">
+    <div class="tool-head">
+      <strong>🔧 APK LIB Crack AI <small>.so/.dex ka Andar Ka Code Nikalo</small></strong>
+      <button id="crackClose" class="icon-btn">✕</button>
+    </div>
+
+    <label class="drop-zone">
+      <input type="file" id="crackFile" accept=".apk,.so,.dex,.zip" hidden />
+      📦 APK ya direct .so / .dex file upload karo<br>
+      <small>APK ke andar ki lib decompress hoke strings/symbols extract hongi</small>
+    </label>
+
+    <select id="crackSelect" class="crack-select hidden"></select>
+    <div id="crackReport" class="file-report"></div>
+    <div id="crackStatus" class="crack-status"></div>
+
+    <div id="crackMessages" class="messages tool-messages"></div>
+
+    <div class="input-bar tool-input-bar">
+      <textarea id="crackInput" rows="1" placeholder='Pucho: "hooks banao loot ke", "JNI function ka logic nikalo"...'></textarea>
+      <button id="crackSend" class="round-btn send">➤</button>
+    </div>
+  </div>
+</section>
+
 <!-- ===== SETTINGS (API KEY) ===== -->
 <section id="settingsModal" class="tool-modal hidden">
   <div class="tool-inner settings-box">
     <h2>🔑 Google Gemini API Key</h2>
-    <p class="muted">Key sirf tere browser ke localStorage me save hoti hai.<br><a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Free key yahan se lo →</a></p>
+    <p class="muted">Key sirf browser ke localStorage me save hogi.<br>
+    <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Free key yahan se lo →</a></p>
     <input id="apiKeyInput" type="password" placeholder="AIza..." />
-    <button id="saveKeyBtn" class="primary-btn">Save & Start</button>
+    <button id="saveKeyBtn" class="primary-btn">Save &amp; Start</button>
   </div>
 </section>
 
