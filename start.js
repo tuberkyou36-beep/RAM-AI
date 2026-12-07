@@ -19,6 +19,16 @@ app.get('/api/health', function(req, res) {
   res.json({ status: 'ok', app: 'RAM-AI', time: new Date().toISOString() });
 });
 
+function pickModel(reqModel) {
+  const m = String(reqModel || process.env.GEMINI_MODEL || 'gemini-3.8-flash')
+    .replace(/^models\//, '')
+    .trim();
+  if (!m || m === 'gemini-2.0-flash' || m === 'gemini-2.0-flash-exp') {
+    return 'gemini-3.8-flash';
+  }
+  return m;
+}
+
 // Optional server-side Gemini proxy (env me GEMINI_API_KEY ho to chalega)
 app.post('/api/chat', async function(req, res) {
   try {
@@ -27,10 +37,11 @@ app.post('/api/chat', async function(req, res) {
     if (!key) return res.status(400).json({ error: 'Server key nahi hai. Browser me apni key daalo.' });
     if (!body.contents || !Array.isArray(body.contents)) return res.status(400).json({ error: 'Invalid request' });
 
+    const model = pickModel(body.model);
     const payload = { contents: body.contents };
     if (body.system_instruction) payload.system_instruction = body.system_instruction;
 
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + (body.model || 'gemini-2.0-flash') + ':generateContent?key=' + key, {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + key, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
