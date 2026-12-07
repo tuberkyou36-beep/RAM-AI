@@ -1085,4 +1085,1129 @@
     const fragment = document.createDocumentFragment();
     if (!text) { targetEl.replaceChildren(fragment); return; }
 
-    const re = /
+    const re = /(```[\s\S]*?```)/g;
+    const parts = text.split(re);
+    parts.forEach((part) => {
+      if (!part) return;
+      const fenced = part.match(/^```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```$/);
+      if (fenced) {
+        const lang = (fenced[1] || "code").trim();
+        const codeStr = fenced[2] || "";
+
+        const box = document.createElement("div");
+        box.className = "code-box";
+
+        const head = document.createElement("div");
+        head.className = "code-box-head";
+
+        const tag = document.createElement("span");
+        tag.className = "code-lang-tag";
+        tag.textContent = lang;
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "copy-code-btn";
+        copyBtn.textContent = "Copy";
+        copyBtn.addEventListener("click", async () => {
+          const ok = await copyText(codeStr);
+          copyBtn.textContent = ok ? "Copied" : "Failed";
+          setTimeout(() => { copyBtn.textContent = "Copy"; }, 1500);
+        });
+
+        const pre = document.createElement("pre");
+        pre.textContent = codeStr;
+
+        head.append(tag, copyBtn);
+        box.append(head, pre);
+        fragment.appendChild(box);
+      } else {
+        appendTextLines(fragment, part);
+      }
+    });
+
+    targetEl.replaceChildren(fragment);
+  }
+
+  /* ================= TTS & VOICE POPUP ================= */
+  let activeUtterance = null;
+  let isSpeaking = false;
+
+  function stopVoicePopup(hide) {
+    try { window.speechSynthesis?.cancel(); } catch (_) {}
+    activeUtterance = null;
+    isSpeaking = false;
+    setToggleBtnState(false);
+    if (hide && voicePopup) voicePopup.classList.add("hidden");
+  }
+
+  function speakText(text) {
+    if (!("speechSynthesis" in window)) {
+      toast("Speech synthesis is browser me supported nahi hai.", true);
+      return;
+    }
+    const clean = String(text || "").replace(/```[\s\S]*?```/g, " code block ").replace(/[*#`]/g, "").trim();
+    if (!clean) return;
+    stopVoicePopup(false);
+    const u = new SpeechSynthesisUtterance(clean);
+    u.lang = cfg.lang || "hi-IN";
+    u.rate = Number(cfg.rate) || 1;
+    activeUtterance = u;
+
+    u.onstart = () => {
+      isSpeaking = true;
+      voiceStatus.textContent = "Bol raha hai...";
+      setToggleBtnState(true);
+      voicePopup.classList.remove("hidden");
+    };
+    u.onend = u.onerror = () => {
+      isSpeaking = false;
+      voiceStatus.textContent = "Ready";
+      setToggleBtnState(false);
+    };
+    window.speechSynthesis.speak(u);
+  }
+
+  toggleVoiceBtn.addEventListener("click", () => {
+    if (!("speechSynthesis" in window)) return;
+    if (isSpeaking) {
+      window.speechSynthesis.cancel();
+      isSpeaking = false;
+      voiceStatus.textContent = "Paused";
+      setToggleBtnState(false);
+    } else if (activeUtterance) {
+      window.speechSynthesis.speak(activeUtterance);
+    }
+  });
+
+  closeVoiceBtn.addEventListener("click", () => stopVoicePopup(true));
+
+  /* ================= CHAT RENDER & API ================= */
+  function addMsg(role, text) {
+    const row = document.createElement("div");
+    row.className = "msg-row " + (role === "user" ? "user" : "bot");
+
+    if (role !== "user") {
+      const av = document.createElement("div");
+      av.className = "bot-avatar";
+      av.innerHTML = "<span>RAM</span>";
+      row.appendChild(av);
+    }
+
+    const wrap = document.createElement("div");
+    wrap.className = "msg-wrap";
+
+    const bubble = document.createElement("div");
+    bubble.className = "msg " + (role === "user" ? "user" : "bot");
+    if (role === "user") {
+      bubble.textContent = text;
+    } else {
+      renderFormattedContent(bubble, text);
+    }
+    wrap.appendChild(bubble);
+
+    if (role !== "user") {
+      const spk = document.createElement("button");
+      spk.type = "button";
+      spk.className = "speak-btn";
+      spk.innerHTML = '<svg width="13" height="13"><use href="#ico-speaker"></use></svg><span>Sunayein</span>';
+      spk.addEventListener("click", () => speakText(text));
+      wrap.appendChild(spk);
+    }
+
+    row.appendChild(wrap);
+    chatBox.appendChild(row);
+    chatBox.scrollTop = chatBox.scrollHeight;
+    return bubble;
+  }
+
+  async function callAI(history) {
+    const p = cfg.provider || "off";
+    const sys = cfg.system ? cfg.system.trim() : "";
+
+    if (p === "gemini") {
+      if (!cfg.key) throw new Error("Settings (⚙) me Gemini API key set karein.");
+      const model = cfg.model || "gemini-2.5-flash";
+      const base = (cfg.base || "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "");
+      const url = `${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.key)}`;
+      const body = {
+        contents: history.map((m) => ({
+          role: m.role === "user" ? "user" : "model",
+          parts: [{ text: m.parts?.[0]?.text || "" }]
+        }))
+      };
+      if (sys) body.systemInstruction = { parts: [{ text: sys }] };
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+      return data?.candidates?.[0]?.content?.parts?.map((x) => x.text || "").join("") || "Empty response.";
+    }
+
+    if (p === "openai" || p === "custom") {
+      if (!cfg.key && p === "openai") throw new Error("Settings (⚙) me API key set karein.");
+      const base = (cfg.base || "https://api.openai.com/v1").replace(/\/+$/, "");
+      const url = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
+      const messages = [];
+      if (sys) messages.push({ role: "system", content: sys });
+      history.forEach((m) => {
+        messages.push({
+          role: m.role === "user" ? "user" : "assistant",
+          content: m.parts?.[0]?.text || ""
+        });
+      });
+      const headers = { "Content-Type": "application/json" };
+      if (cfg.key) headers.Authorization = `Bearer ${cfg.key}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: cfg.model || "gpt-4o-mini",
+          messages
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+      return data?.choices?.[0]?.message?.content || "Empty response.";
+    }
+
+    // Default: Server (/api/chat)
+    const lastText = history[history.length - 1]?.parts?.[0]?.text || "";
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: lastText,
+        history,
+        system: sys,
+        model: cfg.model || undefined,
+        apiKey: cfg.key || undefined
+      })
+    });
+    const raw = await res.text();
+    let data = {};
+    try { data = JSON.parse(raw); } catch (_) { data = { reply: raw }; }
+    if (!res.ok) throw new Error(data?.error || data?.message || `Server error (${res.status})`);
+    return data.reply || data.response || data.text || data.choices?.[0]?.message?.content || "No reply.";
+  }
+
+  async function handleSend() {
+    if (isSending) return;
+    const text = userInput.value.trim();
+    if (!text) return;
+
+    const session = getCurrentSession();
+    if (!session.history.length) chatBox.innerHTML = "";
+
+    userInput.value = "";
+    userInput.style.height = "auto";
+    addMsg("user", text);
+    session.history.push({ role: "user", parts: [{ text }] });
+    renderHistoryMenu();
+
+    isSending = true;
+    sendBtn.disabled = true;
+    typing.classList.remove("hidden");
+
+    try {
+      const reply = await callAI(session.history);
+      session.history.push({ role: "model", parts: [{ text: reply }] });
+      addMsg("bot", reply);
+    } catch (err) {
+      const errMsg = "Error: " + (err?.message || "Request fail ho gayi. Settings (⚙) check karein.");
+      addMsg("bot", errMsg);
+      toast(errMsg, true);
+    } finally {
+      isSending = false;
+      sendBtn.disabled = false;
+      typing.classList.add("hidden");
+      userInput.focus();
+    }
+  }
+
+  sendBtn.addEventListener("click", handleSend);
+
+  userInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  });
+
+  userInput.addEventListener("input", () => {
+    userInput.style.height = "auto";
+    userInput.style.height = Math.min(userInput.scrollHeight, 120) + "px";
+  });
+
+  clearBtn.addEventListener("click", () => {
+    stopVoicePopup(true);
+    const session = getCurrentSession();
+    if (session.history.length) {
+      const next = { id: Date.now(), title: "New Chat", history: [] };
+      sessions.unshift(next);
+      currentSessionId = next.id;
+    }
+    loadSessionIntoUI(getCurrentSession());
+    renderHistoryMenu();
+    toast("Chat clear ho gayi.");
+  });
+
+  /* ================= MIC VOICE INPUT ================= */
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognizer = null;
+  let isListening = false;
+
+  micBtn.addEventListener("click", () => {
+    if (!SpeechRec) {
+      toast("Voice input is browser me supported nahi hai.", true);
+      return;
+    }
+    if (isListening && recognizer) {
+      try { recognizer.stop(); } catch (_) {}
+      return;
+    }
+    recognizer = new SpeechRec();
+    recognizer.lang = cfg.lang || "hi-IN";
+    recognizer.interimResults = true;
+    recognizer.maxAlternatives = 1;
+
+    recognizer.onstart = () => {
+      isListening = true;
+      micBtn.classList.add("listening");
+      micBtn.setAttribute("aria-pressed", "true");
+      voiceStatus.textContent = "Sun raha hai... Boliye";
+      setToggleBtnState(false);
+      voicePopup.classList.remove("hidden");
+    };
+
+    recognizer.onresult = (e) => {
+      let transcript = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        transcript += e.results[i][0].transcript;
+      }
+      userInput.value = transcript;
+      voiceStatus.textContent = transcript || "Sun raha hai...";
+    };
+
+    recognizer.onerror = (e) => {
+      toast("Mic error: " + (e.error || "permission denied"), true);
+    };
+
+    recognizer.onend = () => {
+      isListening = false;
+      micBtn.classList.remove("listening");
+      micBtn.setAttribute("aria-pressed", "false");
+      voicePopup.classList.add("hidden");
+      if (userInput.value.trim()) handleSend();
+    };
+
+    try {
+      recognizer.start();
+    } catch (err) {
+      toast("Mic start nahi ho saka: " + err.message, true);
+    }
+  });
+
+  /* ================= HEADER TOOLS, TABS & HISTORY ================= */
+  const toolBtn = $("toolBtn");
+  const tabs = Array.from(document.querySelectorAll(".tab[data-tab]"));
+  const pages = Array.from(document.querySelectorAll(".page"));
+
+  function switchTab(tabName) {
+    isChatActiveTab = tabName === "chat";
+    tabs.forEach((t) => t.classList.toggle("active", t.dataset.tab === tabName));
+    pages.forEach((p) => p.classList.toggle("active", p.id === "page-" + tabName));
+    if (tabName === "mod") resizeGameCanvas();
+  }
+
+  toolBtn.addEventListener("click", () => {
+    tabBar.classList.toggle("hidden");
+  });
+
+  tabs.forEach((t) => {
+    t.addEventListener("click", () => switchTab(t.dataset.tab));
+  });
+
+  menuBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    renderHistoryMenu();
+    historyMenu.classList.toggle("hidden");
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!historyMenu.classList.contains("hidden") && !historyMenu.contains(e.target) && e.target !== menuBtn) {
+      historyMenu.classList.add("hidden");
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(awayTimer);
+    if (document.hidden && cfg.autoClear !== false) {
+      awayTimer = setTimeout(() => {
+        const s = getCurrentSession();
+        if (s.history.length && isChatActiveTab) {
+          s.history = [];
+          loadSessionIntoUI(s);
+          renderHistoryMenu();
+        }
+      }, 60000);
+    }
+  });
+
+  /* ================= CODE RUNNER ================= */
+  const codeLang = $("codeLang");
+  const codeArea = $("codeArea");
+  const previewFrame = $("previewFrame");
+  const consoleOut = $("consoleOut");
+
+  $("codeSampleBtn").addEventListener("click", () => {
+    if (codeLang.value === "web") {
+      codeArea.value = `<style>
+  body { font-family: sans-serif; background: #090d16; color: #00f5d4; text-align: center; padding: 30px; }
+  button { background: #a855f7; color: #fff; border: 0; padding: 10px 18px; border-radius: 8px; font-weight: bold; }
+</style>
+<h2>RAM GPT Live Preview</h2>
+<p id="demo">Button dabakar test karein</p>
+<button onclick="document.getElementById('demo').textContent='Working! ' + new Date().toLocaleTimeString()">Click Me</button>`;
+    } else {
+      codeArea.value = `const nums = [10, 20, 30, 40];
+const sum = nums.reduce((a, b) => a + b, 0);
+console.log("Total:", sum);
+return "Result = " + sum;`;
+    }
+  });
+
+  $("runBtn").addEventListener("click", () => {
+    const code = codeArea.value;
+    if (codeLang.value === "web") {
+      consoleOut.classList.add("hidden");
+      previewFrame.classList.remove("hidden");
+      previewFrame.srcdoc = code;
+    } else {
+      previewFrame.classList.add("hidden");
+      consoleOut.classList.remove("hidden");
+      const logs = [];
+      const customConsole = {
+        log: (...a) => logs.push(a.map((x) => typeof x === "object" ? JSON.stringify(x) : String(x)).join(" ")),
+        warn: (...a) => logs.push("[WARN] " + a.join(" ")),
+        error: (...a) => logs.push("[ERR] " + a.join(" "))
+      };
+      try {
+        const fn = new Function("console", code);
+        const ret = fn(customConsole);
+        if (ret !== undefined) logs.push("=> " + (typeof ret === "object" ? JSON.stringify(ret) : String(ret)));
+        consoleOut.textContent = logs.join("\n") || "(No output)";
+      } catch (err) {
+        consoleOut.textContent = "Error: " + err.message;
+      }
+    }
+  });
+
+  $("codeClearBtn").addEventListener("click", () => {
+    codeArea.value = "";
+    previewFrame.srcdoc = "";
+    previewFrame.classList.add("hidden");
+    consoleOut.textContent = "";
+    consoleOut.classList.add("hidden");
+  });
+
+  /* ================= PHOTO EDITOR ================= */
+  const photoDrop = $("photoDrop");
+  const imgUpload = $("imgUpload");
+  const editCanvas = $("editCanvas");
+  const eCtx = editCanvas.getContext("2d");
+  const brightRange = $("brightRange");
+  const contrastRange = $("contrastRange");
+  const satRange = $("satRange");
+  const blurRange = $("blurRange");
+  const imgFormat = $("imgFormat");
+  let loadedImg = null;
+  let activePreset = "none";
+
+  function renderEditedPhoto() {
+    if (!loadedImg) return;
+    editCanvas.width = loadedImg.naturalWidth || loadedImg.width;
+    editCanvas.height = loadedImg.naturalHeight || loadedImg.height;
+    let f = `brightness(${brightRange.value}%) contrast(${contrastRange.value}%) saturate(${satRange.value}%) blur(${blurRange.value}px)`;
+    if (activePreset === "grayscale") f += " grayscale(100%)";
+    else if (activePreset === "sepia") f += " sepia(100%)";
+    else if (activePreset === "invert") f += " invert(100%)";
+    else if (activePreset === "vintage") f += " sepia(55%) contrast(115%) brightness(95%)";
+    eCtx.filter = f;
+    eCtx.clearRect(0, 0, editCanvas.width, editCanvas.height);
+    eCtx.drawImage(loadedImg, 0, 0);
+  }
+
+  function loadPhotoFile(file) {
+    if (!file || !file.type.startsWith("image/")) { toast("Valid image file chunein.", true); return; }
+    const img = new Image();
+    img.onload = () => {
+      loadedImg = img;
+      renderEditedPhoto();
+      toast("Photo load ho gayi.");
+    };
+    img.src = URL.createObjectURL(file);
+  }
+
+  photoDrop.addEventListener("click", () => imgUpload.click());
+  imgUpload.addEventListener("change", (e) => loadPhotoFile(e.target.files?.[0]));
+  photoDrop.addEventListener("dragover", (e) => { e.preventDefault(); photoDrop.classList.add("over"); });
+  photoDrop.addEventListener("dragleave", () => photoDrop.classList.remove("over"));
+  photoDrop.addEventListener("drop", (e) => {
+    e.preventDefault(); photoDrop.classList.remove("over");
+    loadPhotoFile(e.dataTransfer?.files?.[0]);
+  });
+
+  document.querySelectorAll("#page-photo .edit-filters button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#page-photo .edit-filters button").forEach((b) => b.classList.remove("hot"));
+      btn.classList.add("hot");
+      activePreset = btn.dataset.filter || "none";
+      renderEditedPhoto();
+    });
+  });
+
+  [brightRange, contrastRange, satRange, blurRange].forEach((r) => r.addEventListener("input", renderEditedPhoto));
+
+  $("resetImg").addEventListener("click", () => {
+    brightRange.value = "100"; contrastRange.value = "100"; satRange.value = "100"; blurRange.value = "0";
+    activePreset = "none";
+    document.querySelectorAll("#page-photo .edit-filters button").forEach((b) => b.classList.toggle("hot", b.dataset.filter === "none"));
+    renderEditedPhoto();
+  });
+
+  $("downloadImg").addEventListener("click", () => {
+    if (!loadedImg) { toast("Pehle photo upload karein.", true); return; }
+    const mime = imgFormat.value || "image/png";
+    const ext = mime.split("/")[1] || "png";
+    editCanvas.toBlob((blob) => {
+      if (blob) downloadBlob(blob, `ramgpt-edited.${ext}`);
+    }, mime, 0.92);
+  });
+
+  /* ================= MEDIA LAB ================= */
+  const mediaDrop = $("mediaDrop");
+  const mediaUpload = $("mediaUpload");
+  const vidPlayer = $("vidPlayer");
+  const audPlayer = $("audPlayer");
+  const speedSel = $("speedSel");
+  const volRange = $("volRange");
+  const snapCanvas = $("snapCanvas");
+  const snapDownload = $("snapDownload");
+  const recStatus = $("recStatus");
+  const recPreview = $("recPreview");
+  const recDownload = $("recDownload");
+
+  let activeMediaEl = null;
+  let mediaRecorder = null;
+  let recordedChunks = [];
+  let recordedBlob = null;
+  let activeStream = null;
+
+  function loadMediaFile(file) {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    vidPlayer.pause(); audPlayer.pause();
+    if (file.type.startsWith("video/")) {
+      audPlayer.classList.add("hidden");
+      vidPlayer.classList.remove("hidden");
+      vidPlayer.src = url;
+      activeMediaEl = vidPlayer;
+    } else {
+      vidPlayer.classList.add("hidden");
+      audPlayer.classList.remove("hidden");
+      audPlayer.src = url;
+      activeMediaEl = audPlayer;
+    }
+    activeMediaEl.playbackRate = Number(speedSel.value) || 1;
+    activeMediaEl.volume = (Number(volRange.value) || 100) / 100;
+  }
+
+  mediaDrop.addEventListener("click", () => mediaUpload.click());
+  mediaUpload.addEventListener("change", (e) => loadMediaFile(e.target.files?.[0]));
+  mediaDrop.addEventListener("dragover", (e) => { e.preventDefault(); mediaDrop.classList.add("over"); });
+  mediaDrop.addEventListener("dragleave", () => mediaDrop.classList.remove("over"));
+  mediaDrop.addEventListener("drop", (e) => {
+    e.preventDefault(); mediaDrop.classList.remove("over");
+    loadMediaFile(e.dataTransfer?.files?.[0]);
+  });
+
+  speedSel.addEventListener("change", () => {
+    if (activeMediaEl) activeMediaEl.playbackRate = Number(speedSel.value) || 1;
+  });
+  volRange.addEventListener("input", () => {
+    if (activeMediaEl) activeMediaEl.volume = (Number(volRange.value) || 100) / 100;
+  });
+
+  document.querySelectorAll("#vidFilters button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      vidPlayer.style.filter = btn.dataset.vf || "none";
+    });
+  });
+
+  $("snapshotBtn").addEventListener("click", () => {
+    if (vidPlayer.classList.contains("hidden") || !vidPlayer.videoWidth) {
+      toast("Pehle video play/load karein.", true);
+      return;
+    }
+    snapCanvas.width = vidPlayer.videoWidth;
+    snapCanvas.height = vidPlayer.videoHeight;
+    snapCanvas.getContext("2d").drawImage(vidPlayer, 0, 0);
+    snapCanvas.classList.remove("hidden");
+    snapDownload.classList.remove("hidden");
+  });
+
+  snapDownload.addEventListener("click", () => {
+    snapCanvas.toBlob((blob) => {
+      if (blob) downloadBlob(blob, "ramgpt-snapshot.png");
+    }, "image/png");
+  });
+
+  async function toggleRecording(withVideo, btnEl, startLabel) {
+    if (mediaRecorder && mediaRecorder.state === "recording") {
+      mediaRecorder.stop();
+      btnEl.textContent = startLabel;
+      recStatus.classList.add("hidden");
+      return;
+    }
+    try {
+      activeStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: withVideo });
+      recordedChunks = [];
+      mediaRecorder = new MediaRecorder(activeStream);
+      mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunks.push(e.data); };
+      mediaRecorder.onstop = () => {
+        activeStream?.getTracks().forEach((t) => t.stop());
+        recordedBlob = new Blob(recordedChunks, { type: withVideo ? "video/webm" : "audio/webm" });
+        recPreview.src = URL.createObjectURL(recordedBlob);
+        recPreview.classList.remove("hidden");
+        recDownload.classList.remove("hidden");
+      };
+      mediaRecorder.start();
+      btnEl.textContent = "Stop Recording";
+      recStatus.classList.remove("hidden");
+    } catch (err) {
+      toast("Permission/Device error: " + err.message, true);
+    }
+  }
+
+  $("recordBtn").addEventListener("click", (e) => toggleRecording(false, e.currentTarget, "Mic Record Start"));
+  $("camRecordBtn").addEventListener("click", (e) => toggleRecording(true, e.currentTarget, "Camera Record Start"));
+  recDownload.addEventListener("click", () => {
+    if (recordedBlob) downloadBlob(recordedBlob, "ramgpt-recording.webm");
+  });
+
+  /* ================= CRACK LAB (APK / DEX / ZIP INSPECTOR) ================= */
+  const apkDrop = $("apkDrop");
+  const apkFile = $("apkFile");
+  const apkResult = $("apkResult");
+  const apkFiles = $("apkFiles");
+  const apkStrSearch = $("apkStrSearch");
+  const apkDumpBtn = $("apkDumpBtn");
+  const apkStrBtn = $("apkStrBtn");
+  const apkClsBtn = $("apkClsBtn");
+  const apkReportBtn = $("apkReportBtn");
+  const apkChatBtn = $("apkChatBtn");
+
+  let apkState = { name: "", size: 0, entries: [], strings: [], classes: [], filter: "all" };
+
+  function extractStringsFromBytes(u8, maxStrings = 6000) {
+    const out = new Set();
+    let cur = [];
+    for (let i = 0; i < u8.length; i++) {
+      const b = u8[i];
+      if (b >= 32 && b <= 126) {
+        cur.push(String.fromCharCode(b));
+      } else {
+        if (cur.length >= 5) {
+          out.add(cur.join(""));
+          if (out.size >= maxStrings) break;
+        }
+        cur = [];
+      }
+    }
+    if (cur.length >= 5 && out.size < maxStrings) out.add(cur.join(""));
+    return Array.from(out);
+  }
+
+  function parseZipCentralDirectory(buf) {
+    const view = new DataView(buf);
+    const len = buf.byteLength;
+    let eocd = -1;
+    for (let i = len - 22; i >= Math.max(0, len - 65558); i--) {
+      if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd === -1) return [];
+    const totalEntries = view.getUint16(eocd + 10, true);
+    let offset = view.getUint32(eocd + 16, true);
+    const dec = new TextDecoder("utf-8", { fatal: false });
+    const entries = [];
+    for (let i = 0; i < totalEntries && offset + 46 <= len; i++) {
+      if (view.getUint32(offset, true) !== 0x02014b50) break;
+      const compSize = view.getUint32(offset + 20, true);
+      const uncompSize = view.getUint32(offset + 24, true);
+      const nameLen = view.getUint16(offset + 28, true);
+      const extraLen = view.getUint16(offset + 30, true);
+      const commentLen = view.getUint16(offset + 32, true);
+      const name = dec.decode(new Uint8Array(buf, offset + 46, nameLen));
+      entries.push({ name, compSize, uncompSize });
+      offset += 46 + nameLen + extraLen + commentLen;
+    }
+    return entries;
+  }
+
+  function renderFilteredStrings() {
+    if (!apkState.name) return;
+    const q = apkStrSearch.value.trim().toLowerCase();
+    let list = apkState.strings;
+    if (apkState.filter === "urls") list = list.filter((s) => /https?:\/\/|ws:\/\/|wss:\/\//i.test(s));
+    else if (apkState.filter === "keys") list = list.filter((s) => /(api[_-]?key|secret|token|firebase|AIza|Bearer|password|auth)/i.test(s));
+    else if (apkState.filter === "pkg") list = list.filter((s) => /^[a-z][a-z0-9_]*(\.[a-z0-9_]+){2,}$/i.test(s));
+    else if (apkState.filter === "activity") list = list.filter((s) => /(Activity|Service|Receiver|Provider)$/i.test(s));
+    if (q) list = list.filter((s) => s.toLowerCase().includes(q));
+
+    const header = [
+      `FILE: ${apkState.name} (${fmtBytes(apkState.size)})`,
+      `ENTRIES: ${apkState.entries.length} | STRINGS: ${apkState.strings.length} | CLASSES: ${apkState.classes.length}`,
+      `FILTER: ${apkState.filter.toUpperCase()} (${list.length} matches)`,
+      "----------------------------------------"
+    ].join("\n");
+    apkResult.textContent = header + "\n" + list.slice(0, 400).join("\n");
+  }
+
+  async function inspectPackageFile(file) {
+    if (!file) return;
+    apkResult.textContent = "Analyzing " + file.name + "...";
+    const buf = await file.arrayBuffer();
+    const u8 = new Uint8Array(buf);
+    const entries = parseZipCentralDirectory(buf);
+    const strings = extractStringsFromBytes(u8, 8000);
+    const classes = strings.filter((s) => /^L[a-zA-Z0-9_/$]+;$/.test(s)).map((s) => s.slice(1, -1).replace(/\//g, "."));
+
+    apkState = { name: file.name, size: file.size, entries, strings, classes, filter: "all" };
+    [apkDumpBtn, apkStrBtn, apkClsBtn, apkReportBtn, apkChatBtn].forEach((b) => { b.disabled = false; });
+
+    if (entries.length) {
+      apkFiles.classList.remove("hidden");
+      apkFiles.innerHTML = "";
+      entries.slice(0, 250).forEach((ent) => {
+        const row = document.createElement("div");
+        row.className = "file-row";
+        row.innerHTML = `<span>${ent.name} (${fmtBytes(ent.uncompSize)})</span>`;
+        apkFiles.appendChild(row);
+      });
+    } else {
+      apkFiles.classList.add("hidden");
+    }
+    renderFilteredStrings();
+    toast("Dump complete: " + file.name);
+  }
+
+  apkDrop.addEventListener("click", () => apkFile.click());
+  apkFile.addEventListener("change", (e) => inspectPackageFile(e.target.files?.[0]));
+  apkDrop.addEventListener("dragover", (e) => { e.preventDefault(); apkDrop.classList.add("over"); });
+  apkDrop.addEventListener("dragleave", () => apkDrop.classList.remove("over"));
+  apkDrop.addEventListener("drop", (e) => {
+    e.preventDefault(); apkDrop.classList.remove("over");
+    inspectPackageFile(e.dataTransfer?.files?.[0]);
+  });
+
+  document.querySelectorAll("#apkQuickFilters button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#apkQuickFilters button").forEach((b) => b.classList.remove("hot"));
+      btn.classList.add("hot");
+      apkState.filter = btn.dataset.strf || "all";
+      renderFilteredStrings();
+    });
+  });
+
+  apkStrSearch.addEventListener("input", renderFilteredStrings);
+
+  apkDumpBtn.addEventListener("click", () => {
+    const out = [
+      `=== RAM GPT CRACK LAB FULL DUMP ===`,
+      `File: ${apkState.name} (${fmtBytes(apkState.size)})`,
+      `\n--- ARCHIVE ENTRIES (${apkState.entries.length}) ---`,
+      ...apkState.entries.map((e) => `${e.name} | ${e.uncompSize} B`),
+      `\n--- CLASSES (${apkState.classes.length}) ---`,
+      ...apkState.classes,
+      `\n--- STRINGS (${apkState.strings.length}) ---`,
+      ...apkState.strings
+    ].join("\n");
+    downloadBlob(new Blob([out], { type: "text/plain" }), `${apkState.name}-fulldump.txt`);
+  });
+
+  apkStrBtn.addEventListener("click", () => {
+    downloadBlob(new Blob([apkState.strings.join("\n")], { type: "text/plain" }), `${apkState.name}-strings.txt`);
+  });
+
+  apkClsBtn.addEventListener("click", () => {
+    downloadBlob(new Blob([apkState.classes.join("\n")], { type: "text/plain" }), `${apkState.name}-classes.txt`);
+  });
+
+  apkReportBtn.addEventListener("click", () => {
+    const urls = apkState.strings.filter((s) => /https?:\/\//i.test(s)).slice(0, 50);
+    const dex = apkState.entries.filter((e) => e.name.endsWith(".dex")).map((e) => e.name);
+    const libs = apkState.entries.filter((e) => e.name.endsWith(".so")).map((e) => e.name);
+    const rep = [
+      `APK/PACKAGE REPORT: ${apkState.name}`,
+      `Size: ${fmtBytes(apkState.size)}`,
+      `Total Files: ${apkState.entries.length}`,
+      `DEX Files: ${dex.join(", ") || "None"}`,
+      `Native .so Libs (${libs.length}): ${libs.slice(0, 20).join(", ") || "None"}`,
+      `Extracted Strings: ${apkState.strings.length}`,
+      `Sample URLs:\n${urls.join("\n") || "None"}`
+    ].join("\n");
+    apkResult.textContent = rep;
+  });
+
+  apkChatBtn.addEventListener("click", () => {
+    switchTab("chat");
+    userInput.value = `Is package ka analysis karo:\n${apkResult.textContent.slice(0, 2500)}`;
+    userInput.focus();
+  });
+
+  $("apkClearBtn").addEventListener("click", () => {
+    apkState = { name: "", size: 0, entries: [], strings: [], classes: [], filter: "all" };
+    apkResult.textContent = "File choose karein — manifest, dex, classes, strings sab yahan aayega...";
+    apkFiles.innerHTML = "";
+    apkFiles.classList.add("hidden");
+    [apkDumpBtn, apkStrBtn, apkClsBtn, apkReportBtn, apkChatBtn].forEach((b) => { b.disabled = true; });
+  });
+
+  /* ================= MOD MENU LAB ================= */
+  const gameShell = $("gameShell");
+  const gameCanvas = $("gameCanvas");
+  const gCtx = gameCanvas.getContext("2d");
+  const gScore = $("gScore"), gLives = $("gLives"), gWave = $("gWave"), gFps = $("gFps");
+  const modMenu = $("modMenu"), modMenuHead = $("modMenuHead"), modMenuBody = $("modMenuBody");
+  const gameOverEl = $("gameOver"), gameOverScore = $("gameOverScore");
+
+  const mods = {
+    godMode: false,
+    rapidFire: false,
+    autoAim: false,
+    speed: 6,
+    bulletDmg: 1
+  };
+
+  let gameState = {
+    running: true, over: false, score: 0, lives: 3, wave: 1,
+    px: 180, py: 340, bullets: [], enemies: [], lastShot: 0, lastFrame: performance.now()
+  };
+
+  function resizeGameCanvas() {
+    if (!gameShell) return;
+    const rect = gameShell.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      gameCanvas.width = Math.floor(rect.width);
+      gameCanvas.height = Math.floor(rect.height);
+      gameState.px = Math.min(Math.max(20, gameState.px), gameCanvas.width - 20);
+      gameState.py = gameCanvas.height - 42;
+    }
+  }
+
+  function resetGame() {
+    resizeGameCanvas();
+    gameState = {
+      running: true, over: false, score: 0, lives: 3, wave: 1,
+      px: (gameCanvas.width || 320) / 2, py: (gameCanvas.height || 400) - 42,
+      bullets: [], enemies: [], lastShot: 0, lastFrame: performance.now()
+    };
+    gameOverEl.classList.add("hidden");
+  }
+
+  function buildDemoModMenu() {
+    modMenuBody.innerHTML = "";
+    const toggles = [
+      ["God Mode", "godMode"],
+      ["Rapid Fire", "rapidFire"],
+      ["Auto Aim", "autoAim"]
+    ];
+    toggles.forEach(([label, key]) => {
+      const row = document.createElement("div");
+      row.className = "mod-row";
+      row.innerHTML = `<span>${label}</span>`;
+      const sw = document.createElement("div");
+      sw.className = "sw" + (mods[key] ? " on" : "");
+      sw.addEventListener("click", () => {
+        mods[key] = !mods[key];
+        sw.classList.toggle("on", mods[key]);
+      });
+      row.appendChild(sw);
+      modMenuBody.appendChild(row);
+    });
+
+    const sl = document.createElement("div");
+    sl.className = "mod-slider";
+    sl.innerHTML = `<span>Move Speed <b id="mmSpdVal">${mods.speed}</b></span>`;
+    const inp = document.createElement("input");
+    inp.type = "range"; inp.className = "mm"; inp.min = "3"; inp.max = "16"; inp.value = String(mods.speed);
+    inp.addEventListener("input", () => {
+      mods.speed = Number(inp.value);
+      $("mmSpdVal").textContent = String(mods.speed);
+    });
+    sl.appendChild(inp);
+    modMenuBody.appendChild(sl);
+
+    const btns = document.createElement("div");
+    btns.className = "mod-btns";
+    const b1 = document.createElement("button");
+    b1.className = "green"; b1.type = "button"; b1.textContent = "+500 Score";
+    b1.addEventListener("click", () => { gameState.score += 500; });
+    const b2 = document.createElement("button");
+    b2.type = "button"; b2.textContent = "Clear Wave";
+    b2.addEventListener("click", () => { gameState.enemies = []; gameState.wave++; });
+    btns.append(b1, b2);
+    modMenuBody.appendChild(btns);
+  }
+
+  $("modMenuToggle").addEventListener("click", () => {
+    modMenu.classList.toggle("collapsed");
+    $("modMenuToggle").textContent = modMenu.classList.contains("collapsed") ? "+" : "–";
+  });
+
+  // Draggable mod menu
+  let dragOffset = null;
+  modMenuHead.addEventListener("pointerdown", (e) => {
+    if (e.target.tagName === "BUTTON") return;
+    const r = modMenu.getBoundingClientRect();
+    const sr = gameShell.getBoundingClientRect();
+    dragOffset = { x: e.clientX - r.left, y: e.clientY - r.top, sr };
+    modMenuHead.setPointerCapture(e.pointerId);
+  });
+  modMenuHead.addEventListener("pointermove", (e) => {
+    if (!dragOffset) return;
+    const nx = Math.max(4, Math.min(dragOffset.sr.width - modMenu.offsetWidth - 4, e.clientX - dragOffset.sr.left - dragOffset.x));
+    const ny = Math.max(4, Math.min(dragOffset.sr.height - modMenu.offsetHeight - 4, e.clientY - dragOffset.sr.top - dragOffset.y));
+    modMenu.style.left = nx + "px";
+    modMenu.style.top = ny + "px";
+    modMenu.style.right = "auto";
+  });
+  modMenuHead.addEventListener("pointerup", () => { dragOffset = null; });
+
+  const keysDown = {};
+  window.addEventListener("keydown", (e) => { keysDown[e.key] = true; });
+  window.addEventListener("keyup", (e) => { keysDown[e.key] = false; });
+
+  gameCanvas.addEventListener("pointermove", (e) => {
+    if (e.buttons || e.pointerType === "touch") {
+      const r = gameCanvas.getBoundingClientRect();
+      gameState.px = Math.max(16, Math.min(gameCanvas.width - 16, e.clientX - r.left));
+    }
+  });
+
+  $("pauseBtn").addEventListener("click", (e) => {
+    gameState.running = !gameState.running;
+    e.currentTarget.textContent = gameState.running ? "Pause" : "Resume";
+  });
+  $("newGameBtn").addEventListener("click", resetGame);
+  $("restartBtn").addEventListener("click", resetGame);
+
+  function gameLoop(now) {
+    requestAnimationFrame(gameLoop);
+    if (!document.getElementById("page-mod").classList.contains("active")) return;
+    if (!gameCanvas.width) resizeGameCanvas();
+
+    const dt = Math.max(1, now - gameState.lastFrame);
+    gameState.lastFrame = now;
+    gFps.textContent = String(Math.min(60, Math.round(1000 / dt)));
+
+    const w = gameCanvas.width, h = gameCanvas.height;
+    gCtx.fillStyle = "#020617";
+    gCtx.fillRect(0, 0, w, h);
+
+    if (gameState.running && !gameState.over) {
+      if (keysDown["ArrowLeft"] || keysDown["a"]) gameState.px = Math.max(16, gameState.px - mods.speed);
+      if (keysDown["ArrowRight"] || keysDown["d"]) gameState.px = Math.min(w - 16, gameState.px + mods.speed);
+
+      const fireInterval = mods.rapidFire ? 95 : 280;
+      if (now - gameState.lastShot > fireInterval) {
+        gameState.lastShot = now;
+        let vx = 0;
+        if (mods.autoAim && gameState.enemies.length) {
+          const target = gameState.enemies[0];
+          const dx = target.x - gameState.px;
+          const dy = target.y - gameState.py;
+          const dist = Math.hypot(dx, dy) || 1;
+          vx = (dx / dist) * 8;
+        }
+        gameState.bullets.push({ x: gameState.px, y: gameState.py - 14, vx, vy: -8 });
+      }
+
+      if (Math.random() < 0.025 + gameState.wave * 0.004) {
+        gameState.enemies.push({ x: 20 + Math.random() * (w - 40), y: -15, r: 13, vy: 1.6 + gameState.wave * 0.25 });
+      }
+
+      gameState.bullets.forEach((b) => { b.x += b.vx; b.y += b.vy; });
+      gameState.bullets = gameState.bullets.filter((b) => b.y > -10 && b.x > 0 && b.x < w);
+
+      gameState.enemies.forEach((en) => { en.y += en.vy; });
+
+      for (let i = gameState.enemies.length - 1; i >= 0; i--) {
+        const en = gameState.enemies[i];
+        let hit = false;
+        for (let j = gameState.bullets.length - 1; j >= 0; j--) {
+          const b = gameState.bullets[j];
+          if (Math.hypot(en.x - b.x, en.y - b.y) < en.r + 5) {
+            gameState.bullets.splice(j, 1);
+            hit = true;
+            break;
+          }
+        }
+        if (hit) {
+          gameState.enemies.splice(i, 1);
+          gameState.score += 10;
+          if (gameState.score % 150 === 0) gameState.wave++;
+          continue;
+        }
+        if (en.y > h + 15 || Math.hypot(en.x - gameState.px, en.y - gameState.py) < en.r + 14) {
+          gameState.enemies.splice(i, 1);
+          if (!mods.godMode) {
+            gameState.lives--;
+            if (gameState.lives <= 0) {
+              gameState.over = true;
+              gameOverScore.textContent = "Score: " + gameState.score;
+              gameOverEl.classList.remove("hidden");
+            }
+          }
+        }
+      }
+    }
+
+    // Draw player
+    gCtx.fillStyle = mods.godMode ? "#fde047" : "#00f5d4";
+    gCtx.beginPath();
+    gCtx.moveTo(gameState.px, gameState.py - 16);
+    gCtx.lineTo(gameState.px - 14, gameState.py + 12);
+    gCtx.lineTo(gameState.px + 14, gameState.py + 12);
+    gCtx.closePath();
+    gCtx.fill();
+
+    // Draw bullets
+    gCtx.fillStyle = "#a855f7";
+    gameState.bullets.forEach((b) => gCtx.fillRect(b.x - 2, b.y - 6, 4, 12));
+
+    // Draw enemies
+    gCtx.fillStyle = "#f43f5e";
+    gameState.enemies.forEach((en) => {
+      gCtx.beginPath();
+      gCtx.arc(en.x, en.y, en.r, 0, Math.PI * 2);
+      gCtx.fill();
+    });
+
+    gScore.textContent = String(gameState.score);
+    gLives.textContent = mods.godMode ? "∞" : String(gameState.lives);
+    gWave.textContent = String(gameState.wave);
+  }
+
+  /* ================= UNIVERSAL MOD MENU GENERATOR ================= */
+  const genRows = $("genRows");
+  const genOut = $("genOut");
+
+  function addGenRow(data = { label: "God Mode", type: "toggle", target: "game.player.godMode", min: 0, max: 100 }) {
+    const row = document.createElement("div");
+    row.className = "gen-row";
+    row.innerHTML = `
+      <input type="text" placeholder="Label" value="${data.label || ""}">
+      <select>
+        <option value="toggle" ${data.type === "toggle" ? "selected" : ""}>Toggle</option>
+        <option value="slider" ${data.type === "slider" ? "selected" : ""}>Slider</option>
+        <option value="button" ${data.type === "button" ? "selected" : ""}>Button</option>
+      </select>
+      <input type="text" placeholder="Target path / code" value="${data.target || ""}">
+      <input type="number" placeholder="Min" value="${data.min ?? 0}">
+      <input type="number" placeholder="Max" value="${data.max ?? 100}">
+      <button type="button" class="del">✕</button>
+    `;
+    row.querySelector(".del").addEventListener("click", () => row.remove());
+    genRows.appendChild(row);
+  }
+
+  $("genAdd").addEventListener("click", () => addGenRow({ label: "Speed Hack", type: "slider", target: "player.speed", min: 1, max: 20 }));
+  $("genClear").addEventListener("click", () => { genRows.innerHTML = ""; genOut.value = ""; });
+  $("genPreset").addEventListener("click", () => {
+    genRows.innerHTML = "";
+    addGenRow({ label: "God Mode", type: "toggle", target: "window.godMode", min: 0, max: 1 });
+    addGenRow({ label: "Speed", type: "slider", target: "window.playerSpeed", min: 1, max: 25 });
+    addGenRow({ label: "+1000 Coins", type: "button", target: "window.coins = (window.coins || 0) + 1000", min: 0, max: 1 });
+  });
+
+  $("genBuild").addEventListener("click", () => {
+    const items = Array.from(genRows.querySelectorAll(".gen-row")).map((r) => {
+      const inputs = r.querySelectorAll("input");
+      const sel = r.querySelector("select");
+      return {
+        label: inputs[0].value.trim() || "Mod",
+        type: sel.value,
+        target: inputs[1].value.trim() || "window.modFlag",
+        min: Number(inputs[2].value) || 0,
+        max: Number(inputs[3].value) || 100
+      };
+    });
+
+    const script = `(() => {
+  if (document.getElementById("ram-universal-mod")) return;
+  const box = document.createElement("div");
+  box.id = "ram-universal-mod";
+  Object.assign(box.style, {
+    position: "fixed", top: "14px", right: "14px", zIndex: 999999,
+    width: "220px", background: "rgba(6,10,20,0.95)", color: "#e2e8f0",
+    border: "1px solid #00f5d4", borderRadius: "12px", padding: "10px",
+    fontFamily: "sans-serif", fontSize: "12px", boxShadow: "0 10px 30px rgba(0,0,0,.6)"
+  });
+  box.innerHTML = '<div style="font-weight:800;color:#00f5d4;margin-bottom:8px">RAM MOD MENU</div>';
+  const cfg = ${JSON.stringify(items, null, 2)};
+  cfg.forEach((c) => {
+    const row = document.createElement("div");
+    row.style.marginBottom = "7px";
+    if (c.type === "toggle") {
+      row.innerHTML = '<label style="display:flex;justify-content:space-between"><span>' + c.label + '</span><input type="checkbox"></label>';
+      row.querySelector("input").onchange = (e) => { try { eval(c.target + " = " + e.target.checked); } catch (_) {} };
+    } else if (c.type === "slider") {
+      row.innerHTML = '<div>' + c.label + '</div><input type="range" min="' + c.min + '" max="' + c.max + '" style="width:100%">';
+      row.querySelector("input").oninput = (e) => { try { eval(c.target + " = " + Number(e.target.value)); } catch (_) {} };
+    } else {
+      const b = document.createElement("button");
+      b.textContent = c.label;
+      Object.assign(b.style, { width: "100%", padding: "6px", background: "#10b981", border: "0", borderRadius: "6px", fontWeight: "700" });
+      b.onclick = () => { try { eval(c.target); } catch (_) {} };
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+  });
+  document.body.appendChild(box);
+})();`;
+    genOut.value = script;
+  });
+
+  $("genCopy").addEventListener("click", async () => {
+    if (!genOut.value) return;
+    toast((await copyText(genOut.value)) ? "Script copy ho gayi." : "Copy failed.", false);
+  });
+
+  $("genBookmark").addEventListener("click", async () => {
+    if (!genOut.value) return;
+    const bm = "javascript:" + encodeURIComponent(genOut.value);
+    toast((await copyText(bm)) ? "Bookmarklet URL copy ho gaya." : "Copy failed.", false);
+  });
+
+  $("genDownload").addEventListener("click", () => {
+    if (!genOut.value) return;
+    downloadBlob(new Blob([genOut.value], { type: "application/javascript" }), "ram-mod-menu.js");
+  });
+
+  /* ================= INIT ================= */
+  loadCfg();
+  updateProviderBadge();
+  renderHistoryMenu();
+  loadSessionIntoUI(getCurrentSession());
+  buildDemoModMenu();
+  resetGame();
+  addGenRow();
+  requestAnimationFrame(gameLoop);
+})();
+</script>
+</body>
+</html>
