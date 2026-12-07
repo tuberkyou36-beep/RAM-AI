@@ -8,7 +8,7 @@
 function gbi(id){ return document.getElementById(id) || null; }
 
 /* ================= CONFIG ================= */
-const MODEL = "gemini-2.0-flash";
+const MODEL = "gemini-3.8-flash";
 const LS_KEY = "ramai_gemini_key";
 const LS_CHATS = "ramai_chats";
 const LS_TOOLS = "ramai_tool_history";
@@ -66,9 +66,10 @@ function loadState(){
 /* ================= GEMINI CORE CALL ================= */
 async function geminiCall(systemPrompt, contents){
   if(!apiKey) throw new Error("Pehle Settings me Google API Key daalo!");
+  const activeModel = String(MODEL || "gemini-3.8-flash").replace(/^models\//, "").trim() || "gemini-3.8-flash";
   let r, data;
   try{
-    r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
+    r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(activeModel) + ":generateContent?key=" + encodeURIComponent(apiKey), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ system_instruction:{ parts:[{ text:systemPrompt }] }, contents: contents })
@@ -176,7 +177,6 @@ function renderHistory(){
 function renderMainMessages(){
   if(!ui.messages || !ui.welcome) return;
   const c = currentChat();
-  const fresh = ui.messages.querySelector(".welcome-holder");
 
   /* purane bubbles hatao (welcome ko bachao) */
   Array.from(ui.messages.children).forEach(function(child){
