@@ -1,24 +1,23 @@
-# ⚡ RAM-AI — Personal AI Assistant
+# ⚡ RAM-AI — Personal AI Assistant + LIB Crack AI
 
-## 💻 Local Run
+## 💻 Chalane ka tarika
 1. `npm install`
-2. `GOOGLE_API_KEY broswer me daalo (Settings popup)`
-3. `npm start` → http://localhost:3000
+2. `npm start` → http://localhost:3000 kholo
+3. Pehli baar API Key popup aayega → Google Gemini key daalo
+   Free key: https://aistudio.google.com/app/apikey
 
-## 🌐 GitHub Pages Live (FREE, no server needed)
-1. Repo upload karo
-2. Settings → Pages → Branch: `main` → Save
-3. `username.github.io/repo-name` par RAM-AI live!
-   *(GitHub Pages static hai, server.js skip hota hai — app.js browser se direct Gemini API bulata hai ✅)*
-
-## 🔑 API Key
-https://aistudio.google.com/app/apikey → Free Gemini key → App me Settings popup me paste karo.
-Key sirf browser localStorage me rahti hai.
+## 🌐 GitHub Pages par FREE Live
+1. Ye pura repo GitHub par push karo
+2. Repo → Settings → Pages → Branch: main → Save
+3. `username.github.io/repo-name` par site live!
+(API key browser me hi save hoti hai, app direct Gemini se baat karta hai)
 
 ## ✨ Features
-- ChatGPT-jaisa dark UI, streaming-fast answers
-- ☰ Sidebar: chat history + resume + new chat
-- 1-min inactive → chat auto-archive (history me safe)
-- 🎙️ Right-side voice toggle — voice intro bolta hai
-- 🛠️ Tool icon: APK/LIB/DEX/SO upload → REAL ZIP analysis → packer detection (SecNeo, Jiagu, Ijiami, DexGuard, Bangcle...) → crack-mode AI steps
-- ＋ menu: Photo / File / Video attach
+- ChatGPT jaisa dark UI
+- ☰ Sidebar → history save/resume, new chat
+- 1 minute inactive → chat auto history me archive
+- 🎙️ Right side voice toggle → AI bolke intro deta hai
+- 🛠️ Tool icon → Crack Tool Box (APK/LIB analyze + crack-AI chat)
+- 🔧 LIB Crack AI → APK/.so/.dex upload → andar ka code/strings nikaalo → AI se
+  Frida/smali/native code banwao
+- ➕ menu → Photo / File / Video attach
