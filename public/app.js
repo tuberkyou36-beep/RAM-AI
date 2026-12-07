@@ -206,14 +206,13 @@ function renderHistory(){
 function renderMainMessages(){
   if(!ui.messages || !ui.welcome) return;
   const c = currentChat();
-  const fresh = ui.messages.querySelector(".welcome-holder");
 
   /* purane bubbles hatao (welcome ko bachao) */
   Array.from(ui.messages.children).forEach(function(child){
     if(child.classList && child.classList.contains("msg")) child.remove();
   });
 
-  const hasMsgs = !!(c && c.messages && c.messages.length > 0);
+  const hasMsgs = !!(c && Array.isArray(c.messages) && c.messages.length > 0);
   ui.welcome.style.display = hasMsgs ? "none" : "block";
   if(!hasMsgs || !c) return;
 
@@ -223,8 +222,11 @@ function renderMainMessages(){
     if(!b) return;
     (m.parts || []).forEach(function(p){
       if(!p) return;
-      if(typeof p.text === "string"){ b.textContent += (b.textContent ? "\n" : "") + p.text; }
-      else if(p.inlineData){ renderMediaPart(p, b); }
+      if(typeof p.text === "string"){
+        b.textContent += (b.textContent ? "\n" : "") + p.text;
+      } else if(p.inlineData){
+        renderMediaPart(p, b);
+      }
     });
   });
   ui.messages.scrollTop = ui.messages.scrollHeight;
@@ -281,9 +283,12 @@ async function sendMain(){
   const att = (pendingAttach && typeof pendingAttach === "object") ? pendingAttach : null;
   if(!raw && !att) return;
 
-  ensureNewChat();
+  if(!currentChat()){
+    ensureNewChat();
+  }
   const c = currentChat();
   if(!c) return;
+  currentId = c.id;
 
   const parts = [];
   if(att){
@@ -292,18 +297,17 @@ async function sendMain(){
   }
   if(raw) parts.push({ text: raw });
 
+  if(!Array.isArray(c.messages)) c.messages = [];
   c.messages.push({ role: "user", parts: parts });
-  const ub = makeBubble(ui.messages, "user");
-  parts.forEach(function(p){
-    if(!p) return;
-    if(p.text && ub) ub.textContent += p.text;
-    else if(p.inlineData) renderMediaPart(p, ub);
-  });
+  if(c.messages.length === 1 || c.title === "New Chat"){
+    c.title = (raw || (att && att.name) || "Chat").slice(0, 30);
+  }
+
+  renderMainMessages();
 
   ui.userInput.value = "";
   ui.userInput.style.height = "auto";
   setPendingChip(null);
-  c.title = (raw || (att && att.name) || "Chat").slice(0, 30);
 
   const tb = makeBubble(ui.messages, "ai");
   if(tb) tb.classList.add("typing");
@@ -316,14 +320,20 @@ async function sendMain(){
     if(contents.length === 0) contents.push({ role: "user", parts: [{ text: "Hello" }] });
 
     const answer = await geminiCall(PERSONA, contents);
-    if(tb){ tb.classList.remove("typing"); tb.textContent = answer; }
+    if(tb) tb.remove();
     c.messages.push({ role: "model", parts: [{ text: answer }] });
+    renderMainMessages();
   }catch(e){
-    if(tb){ tb.classList.remove("typing"); tb.textContent = "⚠️ " + (e && e.message ? e.message : String(e)); }
+    if(tb) tb.remove();
+    const errTxt = "⚠️ " + (e && e.message ? e.message : String(e));
+    c.messages.push({ role: "model", parts: [{ text: errTxt }] });
+    renderMainMessages();
   }
+
   c.lastActive = Date.now();
   hideAiKeyboard();
-  saveState(); renderHistory();
+  saveState();
+  renderHistory();
 }
 
 /* ================= AWAY / 1-MINUTE WATCHER ================= */
