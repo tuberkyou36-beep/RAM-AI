@@ -2,7 +2,7 @@
 <html lang="hi">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
 <title>RAM-AI</title>
 <link rel="stylesheet" href="styles.css" />
 <link rel="manifest" href="manifest.json" />
@@ -11,72 +11,106 @@
 
 <!-- ===== HEADER ===== -->
 <header class="topbar">
-  <button id="menuBtn" class="icon-btn" aria-label="History">☰</button>
-  <div class="brand"><span class="dot"></span> RAM-AI</div>
-  <button id="toolBtn" class="icon-btn" aria-label="Tools">🛠️</button>
+  <button id="menuBtn" class="icon-btn" type="button">☰</button>
+  <div class="brand"><span class="dot"></span>RAM<span class="accent">-AI</span></div>
+  <button id="toolBtn" class="icon-btn" type="button">🛠️</button>
 </header>
 
-<!-- ===== SIDEBAR (History) ===== -->
+<!-- ===== SIDEBAR ===== -->
 <aside id="sidebar" class="sidebar">
   <div class="side-head">
-    <strong>Chats</strong>
-    <button id="closeSide" class="icon-btn">✕</button>
+    <strong>💬 Chats</strong>
+    <button id="closeSide" class="icon-btn" type="button">✕</button>
   </div>
-  <button id="newChatBtn" class="new-chat-btn">＋ New Chat</button>
+  <button id="newChatBtn" class="new-chat-btn" type="button">＋ New Chat</button>
   <div id="historyList" class="history-list"></div>
   <div class="side-foot">
-    <button id="clearAllBtn" class="mini-btn">🗑 Sab History Clear</button>
+    <button id="clearAllBtn" class="mini-btn" type="button">🗑 Sab History Clear</button>
   </div>
 </aside>
 <div id="sideOverlay" class="overlay"></div>
 
 <!-- ===== MAIN CHAT ===== -->
 <main class="chat-area">
-  <div id="welcome" class="welcome">
-    <h1>⚡ RAM-AI</h1>
-    <p>Ram Bhai ka personal AI. Unreal Engine cheat, mod menu, coding, LIB crack — kisi bhi sawal ka turant jawab.</p>
-  </div>
-  <div id="messages" class="messages"></div>
-
-  <div class="input-bar">
-    <div class="plus-wrap">
-      <button id="plusBtn" class="round-btn">＋</button>
-      <div id="plusMenu" class="plus-menu hidden">
-        <button data-type="photo">📷 Photo</button>
-        <button data-type="file">📄 File</button>
-        <button data-type="video">🎬 Video</button>
+  <div id="messages" class="messages">
+    <div id="welcome" class="welcome">
+      <div class="logo-ring">⚡</div>
+      <h1>RAM-AI</h1>
+      <p>Ram Bhai ka personal AI — Unreal cheat, mod menu, coding, LIB crack.<br>Koi bhi sawal — instant jawab!</p>
+      <div class="suggest-row">
+        <button class="suggest-chip" data-fill="Ek FPS aim assist ka mod menu logic banao" type="button">🎮 Mod Menu</button>
+        <button class="suggest-chip" data-fill="Unreal Engine cheat table banao speed hack" type="button">⚡ Speed Hack</button>
+        <button class="suggest-chip" data-fill="Ek style website code karo react jaisi" type="button">💻 Website</button>
+        <button class="suggest-chip" data-fill="Hello! Apne bare me batao" type="button">👋 Intro</button>
       </div>
     </div>
-    <textarea id="userInput" rows="1" placeholder="Message likho... (Enter = Send)"></textarea>
-    <button id="sendBtn" class="round-btn send">➤</button>
+  </div>
+
+  <!-- AI CUSTOM KEYBOARD -->
+  <div id="aiKeyboard" class="ai-keyboard hidden">
+    <div class="kb-chips">
+      <button class="kb-chip" data-kfill="Code banao " type="button">💻 Code</button>
+      <button class="kb-chip" data-kfill="Hack trick batao " type="button">🎧 Hack</button>
+      <button class="kb-chip" data-kfill="Translate karo: " type="button">🌍 Translate</button>
+      <button class="kb-chip" data-kfill="Joke sunao 😂 " type="button">😂 Fun</button>
+      <button class="kb-chip" data-kfill="Frida hook banao " type="button">🔌 Frida</button>
+    </div>
+    <div class="kb-keys">
+      <div class="kb-row" data-row="1"></div>
+      <div class="kb-row" data-row="2"></div>
+      <div class="kb-row kb-row-shift">
+        <button class="kb-key kb-wide" data-key="SHIFT" type="button">⇧</button>
+        <div class="kb-row" data-row="3" style="flex:1;"></div>
+        <button class="kb-key kb-wide" data-key="BKSP" type="button">⌫</button>
+      </div>
+      <div class="kb-row kb-row-last">
+        <button class="kb-key kb-wide" data-key="ABC" type="button">✕</button>
+        <button class="kb-key kb-space" data-key="SPACE" type="button">Space</button>
+        <button class="kb-key kb-wide" data-key="ENTER" type="button">↵</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- INPUT BAR -->
+  <div class="input-bar">
+    <div class="plus-wrap">
+      <button id="plusBtn" class="round-btn" type="button">＋</button>
+      <div id="plusMenu" class="plus-menu hidden">
+        <button data-type="photo" type="button">📷 Photo</button>
+        <button data-type="file" type="button">📄 File</button>
+        <button data-type="video" type="button">🎬 Video</button>
+      </div>
+    </div>
+    <button id="keyboardBtn" class="round-btn kb-toggle" type="button" title="AI Keyboard">⌨️</button>
+    <textarea id="userInput" rows="1" placeholder="Message likho..."></textarea>
+    <button id="sendBtn" class="round-btn send" type="button">➤</button>
   </div>
   <div id="attachPreview" class="attach-preview"></div>
 </main>
 
-<!-- ===== VOICE ASSISTANT TOGGLE (Right Side) ===== -->
-<button id="assistantToggle" class="assistant-toggle">🎙️</button>
+<!-- ===== VOICE ASSISTANT TOGGLE ===== -->
+<button id="assistantToggle" class="assistant-toggle" type="button">🎙️</button>
 
 <!-- ===== TOOL MODAL (Crack Tool Box) ===== -->
 <section id="toolModal" class="tool-modal hidden">
   <div class="tool-inner">
     <div class="tool-head">
-      <strong>🛠️ Crack Tool Box <small>(Sirf APK · LIB · Files — No Photo)</small></strong>
-      <button id="crackOpenBtn" class="mini-btn crack-open-btn">🔧 LIB Crack AI</button>
-      <button id="toolClose" class="icon-btn">✕</button>
+      <strong>🛠️ Crack Tool Box</strong>
+      <div>
+        <button id="crackOpenBtn" class="mini-btn crack-open-btn" type="button">🔧 LIB Crack AI</button>
+        <button id="toolClose" class="icon-btn" type="button">✕</button>
+      </div>
     </div>
-
-    <label class="drop-zone" id="dropZone">
+    <label class="drop-zone">
       <input type="file" id="toolFile" accept=".apk,.jar,.dex,.so,.lib,.zip" hidden />
       📦 APK / .SO / .LIB / .DEX / .ZIP upload karo<br>
       <small>Analyze → Protector Detect → AI Solution</small>
     </label>
     <div id="fileReport" class="file-report"></div>
-
-    <div id="toolMessages" class="messages tool-messages"></div>
-
-    <div class="input-bar tool-input-bar">
-      <textarea id="toolInput" rows="1" placeholder='Jaise: "Is APK ka password hatao" ya "MOD menu logic banao"...'></textarea>
-      <button id="toolSend" class="round-btn send">➤</button>
+    <div id="toolMessages" class="modal-messages"></div>
+    <div class="modal-input-bar">
+      <textarea id="toolInput" rows="1" placeholder='"Is APK ka password hatao"...'></textarea>
+      <button id="toolSend" class="round-btn send" type="button">➤</button>
     </div>
   </div>
 </section>
@@ -85,37 +119,34 @@
 <section id="crackModal" class="tool-modal hidden">
   <div class="tool-inner">
     <div class="tool-head">
-      <strong>🔧 APK LIB Crack AI <small>.so/.dex ka Andar Ka Code Nikalo</small></strong>
-      <button id="crackClose" class="icon-btn">✕</button>
+      <strong>🔧 LIB Crack AI <small>.so/.dex ka code nikalo</small></strong>
+      <button id="crackClose" class="icon-btn" type="button">✕</button>
     </div>
-
     <label class="drop-zone">
       <input type="file" id="crackFile" accept=".apk,.so,.dex,.zip" hidden />
-      📦 APK ya direct .so / .dex file upload karo<br>
-      <small>APK ke andar ki lib decompress hoke strings/symbols extract hongi</small>
+      📦 APK ya direct .so / .dex upload karo<br>
+      <small>Lib decompress hoke strings/symbols extract hongi</small>
     </label>
-
     <select id="crackSelect" class="crack-select hidden"></select>
     <div id="crackReport" class="file-report"></div>
     <div id="crackStatus" class="crack-status"></div>
-
-    <div id="crackMessages" class="messages tool-messages"></div>
-
-    <div class="input-bar tool-input-bar">
-      <textarea id="crackInput" rows="1" placeholder='Pucho: "hooks banao loot ke", "JNI function ka logic nikalo"...'></textarea>
-      <button id="crackSend" class="round-btn send">➤</button>
+    <div id="crackMessages" class="modal-messages"></div>
+    <div class="modal-input-bar">
+      <textarea id="crackInput" rows="1" placeholder='"JNI function ka logic nikalo"...'></textarea>
+      <button id="crackSend" class="round-btn send" type="button">➤</button>
     </div>
   </div>
 </section>
 
-<!-- ===== SETTINGS (API KEY) ===== -->
+<!-- ===== SETTINGS ===== -->
 <section id="settingsModal" class="tool-modal hidden">
   <div class="tool-inner settings-box">
-    <h2>🔑 Google Gemini API Key</h2>
-    <p class="muted">Key sirf browser ke localStorage me save hogi.<br>
+    <div class="logo-ring small">🔑</div>
+    <h2>Google Gemini API Key</h2>
+    <p class="muted">Key sirf browser localStorage me save hogi.<br>
     <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Free key yahan se lo →</a></p>
     <input id="apiKeyInput" type="password" placeholder="AIza..." />
-    <button id="saveKeyBtn" class="primary-btn">Save &amp; Start</button>
+    <button id="saveKeyBtn" class="primary-btn" type="button">Save &amp; Start 🚀</button>
   </div>
 </section>
 
