@@ -86,6 +86,16 @@ body{
 
 /* CHAT AREA */
 .chat-area{ flex:1; display:flex; flex-direction:column; max-width:920px; width:100%; margin:0 auto; overflow:hidden; }
+/* Separate task buttons shown above the conversation */
+.task-mode-bar{ display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:12px 14px 8px; background:rgba(10,14,23,.72); }
+.task-mode-btn{ min-width:0; display:flex; align-items:center; gap:10px; padding:12px 13px; border:1px solid var(--border); border-radius:16px; background:var(--panel2); color:var(--text); text-align:left; cursor:pointer; transition:.18s; }
+.task-mode-btn strong{ display:block; font-size:14px; line-height:1.3; }
+.task-mode-btn small{ display:block; margin-top:3px; color:var(--muted); font-size:11px; }
+.task-mode-icon{ width:38px; height:38px; flex:0 0 38px; display:grid; place-items:center; border-radius:12px; background:rgba(255,255,255,.07); font-size:21px; }
+.task-mode-btn.photo-mode.active{ border-color:#38bdf8; background:linear-gradient(135deg,rgba(14,165,233,.22),rgba(30,64,175,.16)); box-shadow:0 0 16px rgba(56,189,248,.14); }
+.task-mode-btn.error-mode.active{ border-color:var(--accent); background:linear-gradient(135deg,rgba(16,214,154,.18),rgba(16,214,154,.06)); box-shadow:0 0 16px rgba(16,214,154,.12); }
+.mode-hint{ padding:0 16px 8px; color:var(--muted); font-size:12px; line-height:1.4; }
+@media(max-width:420px){ .task-mode-bar{ gap:7px; padding:9px 10px 6px; } .task-mode-btn{ padding:10px 8px; gap:7px; } .task-mode-icon{ width:32px; height:32px; flex-basis:32px; font-size:18px; } .task-mode-btn strong{ font-size:12px; } .task-mode-btn small{ font-size:10px; } .mode-hint{ padding:0 12px 7px; font-size:11px; } }
 .messages{ flex:1; overflow-y:auto; padding:18px; display:flex; flex-direction:column; gap:14px; }
 .welcome{ text-align:center; margin:auto; animation:rise .6s ease; }
 .logo-ring{
