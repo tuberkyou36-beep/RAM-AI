@@ -14,7 +14,10 @@ const MODELS = [
   "gemini-2.0-flash"
 ];
 const LS_KEY = "ramai_gemini_key";
-const LS_CHATS = "ramai_chats";
+const LS_CHATS = "ramai_chats"; // legacy combined history
+const LS_ERROR_CHATS = "ramai_error_chats";
+const LS_PHOTO_CHATS = "ramai_photo_chats";
+const LS_ACTIVE_MODE = "ramai_active_task_mode";
 const LS_TOOLS = "ramai_tool_history";
 const LS_CRACKS = "ramai_crack_history";
 const MAX_INLINE = 5 * 1024 * 1024;
@@ -47,6 +50,7 @@ const CRACK_PERSONA =
 /* ================= STATE ================= */
 let apiKey = "";
 let chats = [];
+let modeChats = { error: [], photo: [] };
 let currentId = null;
 let pendingAttach = null;
 let activeTaskMode = "error";
@@ -143,7 +147,10 @@ function uid(){ return "c" + Date.now() + "_" + Math.floor(Math.random()*9999); 
 function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 
 function saveState(){
-  let ok = safeSet(LS_CHATS, JSON.stringify(chats));
+  // Keep Edit Photo and Fix Error histories in separate storage buckets.
+  modeChats[activeTaskMode] = chats;
+  const chatStorageKey = activeTaskMode === "photo" ? LS_PHOTO_CHATS : LS_ERROR_CHATS;
+  let ok = safeSet(chatStorageKey, JSON.stringify(chats));
   if(!ok){
     try{
       const lightweightChats = chats.slice(0, 10).map(function(c){
@@ -155,7 +162,7 @@ function saveState(){
           })
         });
       });
-      safeSet(LS_CHATS, JSON.stringify(lightweightChats));
+      safeSet(chatStorageKey, JSON.stringify(lightweightChats));
     }catch(e){}
   }
   try{
@@ -164,10 +171,16 @@ function saveState(){
   }catch(e){}
 }
 function loadState(){
-  try{ chats = JSON.parse(safeGet(LS_CHATS)) || []; }catch(e){ chats = []; }
+  let legacyChats = [];
+  try{ legacyChats = JSON.parse(safeGet(LS_CHATS)) || []; }catch(e){ legacyChats = []; }
+  try{ modeChats.error = JSON.parse(safeGet(LS_ERROR_CHATS)) || legacyChats || []; }catch(e){ modeChats.error = legacyChats || []; }
+  try{ modeChats.photo = JSON.parse(safeGet(LS_PHOTO_CHATS)) || []; }catch(e){ modeChats.photo = []; }
+  if(!Array.isArray(modeChats.error)) modeChats.error = [];
+  if(!Array.isArray(modeChats.photo)) modeChats.photo = [];
+  try{ activeTaskMode = safeGet(LS_ACTIVE_MODE) === "photo" ? "photo" : "error"; }catch(e){ activeTaskMode = "error"; }
+  chats = modeChats[activeTaskMode];
   try{ toolChat = JSON.parse(safeGet(LS_TOOLS)) || []; }catch(e){ toolChat = []; }
   try{ crackChat = JSON.parse(safeGet(LS_CRACKS)) || []; }catch(e){ crackChat = []; }
-  if(!Array.isArray(chats)) chats = [];
   if(!Array.isArray(toolChat)) toolChat = [];
   if(!Array.isArray(crackChat)) crackChat = [];
 }
@@ -1792,7 +1805,9 @@ function closeSidebar(){
 }
 
 function deleteAllHistory(){
-  chats = []; currentId = null; toolChat = []; crackChat = [];
+  chats = []; modeChats[activeTaskMode] = chats; currentId = null; toolChat = []; crackChat = [];
+  modeChats.error = []; modeChats.photo = [];
+  safeSet(LS_ERROR_CHATS, "[]"); safeSet(LS_PHOTO_CHATS, "[]");
   saveState();
   renderHistory(); renderToolMessages(); renderCrackMessages();
   ensureNewChat();
@@ -2763,7 +2778,23 @@ function autoGrowTextarea(ta){
 }
 
 function setTaskMode(mode){
-  activeTaskMode = mode === "photo" ? "photo" : "error";
+  const nextMode = mode === "photo" ? "photo" : "error";
+  if(nextMode !== activeTaskMode){
+    saveState();
+    modeChats[activeTaskMode] = chats;
+    activeTaskMode = nextMode;
+    safeSet(LS_ACTIVE_MODE, activeTaskMode);
+    chats = Array.isArray(modeChats[activeTaskMode]) ? modeChats[activeTaskMode] : [];
+    currentId = null;
+    const latest = chats.find(function(c){ return c && Array.isArray(c.messages); });
+    if(latest) currentId = latest.id;
+    else ensureNewChat();
+    renderHistory();
+    renderMainMessages();
+    clearPendingAttachment();
+  } else {
+    safeSet(LS_ACTIVE_MODE, activeTaskMode);
+  }
   if(ui.photoModeBtn){
     ui.photoModeBtn.classList.toggle("active", activeTaskMode === "photo");
     ui.photoModeBtn.setAttribute("aria-pressed", activeTaskMode === "photo" ? "true" : "false");
