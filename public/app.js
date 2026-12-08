@@ -1886,6 +1886,7 @@ function clearPendingAttachment(){
   });
   if(ui.attachPreview){
     ui.attachPreview.innerHTML = "";
+    ui.attachPreview.classList.remove("has-attachment");
   }
 }
 
@@ -1895,63 +1896,51 @@ function setPendingAttachment(attObj){
   ui.attachPreview.innerHTML = "";
   if(!pendingAttach) return;
 
-  const chip = document.createElement("div");
-  chip.className = "chip attach-preview-chip";
-  chip.style.display = "inline-flex";
-  chip.style.alignItems = "center";
-  chip.style.gap = "8px";
-  chip.style.padding = "6px 10px";
-  chip.style.borderRadius = "10px";
-  chip.style.background = "rgba(30, 41, 59, 0.92)";
-  chip.style.border = "1px solid rgba(148, 163, 184, 0.35)";
-  chip.style.color = "#f8fafc";
-  chip.style.fontSize = "12px";
+  const isImage = !!(pendingAttach.inlineData && /^image\//i.test(pendingAttach.inlineData.mimeType || ""));
+  const panel = document.createElement("div");
+  panel.className = "attach-preview-card";
 
-  if(pendingAttach.inlineData && String(pendingAttach.inlineData.mimeType || "").indexOf("image/") === 0){
+  if(isImage){
     const thumb = document.createElement("img");
+    thumb.className = "attach-preview-image";
     thumb.src = "data:" + pendingAttach.inlineData.mimeType + ";base64," + pendingAttach.inlineData.data;
     thumb.alt = pendingAttach.name || "Selected photo";
-    thumb.style.width = "38px";
-    thumb.style.height = "38px";
-    thumb.style.objectFit = "cover";
-    thumb.style.borderRadius = "6px";
-    chip.appendChild(thumb);
+    panel.appendChild(thumb);
+  } else {
+    const fileIcon = document.createElement("div");
+    fileIcon.className = "attach-file-icon";
+    fileIcon.textContent = "📎";
+    panel.appendChild(fileIcon);
   }
 
-  const labelSpan = document.createElement("span");
+  const details = document.createElement("div");
+  details.className = "attach-preview-details";
+  const name = document.createElement("strong");
+  name.textContent = pendingAttach.name || (isImage ? "Photo" : "File");
+  const meta = document.createElement("small");
   if(pendingAttach.tooBig){
-    labelSpan.textContent = "📎 " + pendingAttach.name + " (" + Math.round(pendingAttach.size/1024) + " KB)";
+    meta.textContent = "File too large to attach inline (" + Math.round((pendingAttach.size || 0)/1024) + " KB)";
   } else {
-    const kb = pendingAttach.inlineData && pendingAttach.inlineData.data
-      ? Math.max(1, Math.round((pendingAttach.inlineData.data.length * 0.75) / 1024))
-      : 0;
-    labelSpan.textContent = "🖼️ " + (pendingAttach.name || "Photo") + (kb ? " (" + kb + " KB)" : "");
+    meta.textContent = isImage ? "Photo ready to send" : "File ready to send";
   }
-  chip.appendChild(labelSpan);
+  details.appendChild(name);
+  details.appendChild(meta);
+  panel.appendChild(details);
 
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "attach-close-btn";
-  closeBtn.title = "Photo hatayein";
-  closeBtn.setAttribute("aria-label", "Remove selected photo");
+  closeBtn.title = "Remove selected attachment";
+  closeBtn.setAttribute("aria-label", "Remove selected attachment");
   closeBtn.textContent = "✕";
-  closeBtn.style.background = "rgba(239, 68, 68, 0.2)";
-  closeBtn.style.color = "#fca5a5";
-  closeBtn.style.border = "1px solid rgba(239, 68, 68, 0.45)";
-  closeBtn.style.borderRadius = "6px";
-  closeBtn.style.width = "22px";
-  closeBtn.style.height = "22px";
-  closeBtn.style.lineHeight = "1";
-  closeBtn.style.cursor = "pointer";
-  closeBtn.style.fontWeight = "700";
-
   closeBtn.addEventListener("click", function(e){
+    e.preventDefault();
     e.stopPropagation();
     clearPendingAttachment();
   });
-
-  chip.appendChild(closeBtn);
-  ui.attachPreview.appendChild(chip);
+  panel.appendChild(closeBtn);
+  ui.attachPreview.appendChild(panel);
+  ui.attachPreview.classList.add("has-attachment");
 }
 
 function readFileBase64(file){
@@ -1969,10 +1958,7 @@ function readFileBase64(file){
 }
 
 async function handlePick(fileList){
-  if(!fileList || !fileList[0]){
-    clearPendingAttachment();
-    return;
-  }
+  if(!fileList || !fileList[0]) return;
   const f = fileList[0];
   const looksImage = /^image\//i.test(f.type || "") || /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(f.name || "");
   try{
@@ -2818,11 +2804,15 @@ function setTaskMode(mode){
 function bindEvents(){
 
   /* --- Task mode selector --- */
-  if(ui.photoModeBtn) ui.photoModeBtn.addEventListener("click", function(){
+  if(ui.photoModeBtn) ui.photoModeBtn.addEventListener("click", function(e){
+    e.preventDefault();
     setTaskMode("photo");
     if(ui.filePhoto){ ui.filePhoto.value = ""; ui.filePhoto.click(); }
   });
-  if(ui.errorModeBtn) ui.errorModeBtn.addEventListener("click", function(){ setTaskMode("error"); });
+  if(ui.errorModeBtn) ui.errorModeBtn.addEventListener("click", function(e){
+    e.preventDefault();
+    setTaskMode("error");
+  });
 
   /* --- Sidebar --- */
   if(ui.menuBtn) ui.menuBtn.addEventListener("click", function(){
@@ -2834,7 +2824,7 @@ function bindEvents(){
   if(ui.newChatBtn) ui.newChatBtn.addEventListener("click", function(){ ensureNewChat(); closeSidebar(); });
   if(ui.clearAllBtn) ui.clearAllBtn.addEventListener("click", deleteAllHistory);
 
-  setTaskMode("error");
+  setTaskMode(activeTaskMode);
 
   /* --- Welcome suggestion chips --- */
   document.querySelectorAll(".suggest-chip").forEach(function(chip){
