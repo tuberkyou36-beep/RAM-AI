@@ -153,6 +153,25 @@ function loadState(){
   if(!Array.isArray(crackChat)) crackChat = [];
 }
 
+/* ================= INSTANT FIRST-REPLY SHORTCUT ================= */
+function getInstantFirstReply(text){
+  const clean = String(text || "").trim().toLowerCase();
+  if(!clean) return "";
+  if(/^(hi|hello|hey|hlo|yo|sup|namaste|namaskar|pranam|ola)[\s!?.]*$/i.test(clean)){
+    return "Hello! Main RAM-AI hoon — boliye, aaj kya banana ya fix karna hai?";
+  }
+  if(/^(kaun ho tum|who are you|tum kaun ho|apna naam batao|name)[\s!?.]*$/i.test(clean)){
+    return "Main RAM-AI hoon — aapka coding aur development assistant. Code, UI, bug fix ya kisi bhi topic par seedha pooch sakte hain.";
+  }
+  if(/^(kya haal hai|kaise ho|how are you|kya scene hai|sab badhiya)[\s!?.]*$/i.test(clean)){
+    return "Ekdam mast! Aap bataiye, kaunse project ya code par kaam chal raha hai?";
+  }
+  if(/^(thanks|thank you|shukriya|dhanyawad|thx)[\s!?.]*$/i.test(clean)){
+    return "Welcome! Koi aur kaam ya code update ho toh turant bataiye.";
+  }
+  return "";
+}
+
 /* ================= RGB THINKING INDICATOR & SEND/STOP STATE ================= */
 function createRgbThinkingNode(label){
   const wrap = document.createElement("div");
@@ -1459,7 +1478,7 @@ async function handlePick(fileList){
   }
 }
 
-/* ================= SEND MAIN (INSTANT STREAMING + RGB THINKING) ================= */
+/* ================= SEND MAIN (INSTANT FIRST REPLY + STREAMING + RGB THINKING) ================= */
 async function sendMain(){
   if(isMainGenerating){
     if(activeAbortCtrl){
@@ -1500,6 +1519,22 @@ async function sendMain(){
   ui.userInput.value = "";
   ui.userInput.style.height = "auto";
   setPendingChip(null);
+
+  /* Instant first reply for greetings/simple prompts without attachment */
+  const quickReply = !att ? getInstantFirstReply(raw) : "";
+  if(quickReply){
+    const qb = makeBubble(ui.messages, "ai");
+    const qBody = getBubbleBody(qb);
+    if(qBody) renderFormattedText(qBody, quickReply);
+    if(qb) attachAiSpeaker(qb, function(){ return quickReply; });
+    c.messages.push({ role: "model", parts: [{ text: quickReply }] });
+    c.lastActive = Date.now();
+    hideAiKeyboard();
+    saveState();
+    renderHistory();
+    if(ui.messages) ui.messages.scrollTop = ui.messages.scrollHeight;
+    return;
+  }
 
   const tb = makeBubble(ui.messages, "ai");
   const tBody = getBubbleBody(tb);
@@ -2346,4 +2381,4 @@ if(document.readyState === "loading"){
   initApp();
 }
 
-console.log("[RAM-AI] Loaded ✔ (Server Key Mode + Instant Voice + Fast Stream + RGB Thinking)");
+console.log("[RAM-AI] Loaded ✔ (Instant First Reply + Server Key Mode + Fast Stream + RGB Thinking)");
