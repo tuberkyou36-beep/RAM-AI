@@ -44,6 +44,32 @@ let crackContext = "";
 let idleTimer = null;
 let awaySince = null;
 let kbShift = false;
+const LS_PREFS = "ramai_preferences";
+let ramaiPrefs = { language: "auto", languageCustom: "", speechLang: "hi-IN", speechLangCustom: "", voiceURI: "", voiceGender: "any" };
+let livePendingAttachment = null;
+function loadPreferences(){ try{ ramaiPrefs = Object.assign({}, ramaiPrefs, JSON.parse(safeGet(LS_PREFS) || "{}") || {}); }catch(e){} }
+function savePreferences(){ safeSet(LS_PREFS, JSON.stringify(ramaiPrefs)); }
+function getLanguageInstruction(){ const lang = ramaiPrefs.language === "Custom" ? (ramaiPrefs.languageCustom || "the language requested by the user") : ramaiPrefs.language; return lang === "auto" ? "Reply in the same language as the user's latest message. Follow explicit language requests." : "Reply in " + lang + ". Understand multilingual and mixed-language input."; }
+function getSpeechLanguage(){ return ramaiPrefs.speechLang === "custom" ? (ramaiPrefs.speechLangCustom || "hi-IN") : (ramaiPrefs.speechLang || "hi-IN"); }
+function getSelectedSpeechVoice(){
+  if(!window.speechSynthesis) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  if(ramaiPrefs.voiceURI){ const exact = voices.find(v => v.voiceURI === ramaiPrefs.voiceURI); if(exact) return exact; }
+  const prefix = getSpeechLanguage().split("-")[0].toLowerCase();
+  let matches = voices.filter(v => (v.lang || "").toLowerCase().startsWith(prefix));
+  if(ramaiPrefs.voiceGender !== "any"){
+    const re = ramaiPrefs.voiceGender === "female" ? /female|woman|girl|zira|samantha|karen|susan|eva|aria|jenny/i : /male|man|david|mark|daniel|alex|guy|rishi/i;
+    const genderMatches = matches.filter(v => re.test(v.name)); if(genderMatches.length) matches = genderMatches;
+  }
+  return matches[0] || null;
+}
+function populateVoiceOptions(){
+  const select = gbi("voiceSelect"); if(!select || !window.speechSynthesis) return;
+  const previous = ramaiPrefs.voiceURI; select.innerHTML = "";
+  const automatic = document.createElement("option"); automatic.value = ""; automatic.textContent = "Automatic (selected language)"; select.appendChild(automatic);
+  (window.speechSynthesis.getVoices() || []).forEach(v => { const opt=document.createElement("option"); opt.value=v.voiceURI; opt.textContent=v.name+" — "+v.lang; select.appendChild(opt); });
+  select.value = previous;
+}
 
 /* Voice chunk, pop-up & continuous live dost state */
 let voiceChunks = [];
@@ -199,7 +225,9 @@ function speakNextChunk(){
   }
   const sentence = voiceChunks[voiceChunkIdx];
   const u = new SpeechSynthesisUtterance(sentence);
-  u.lang = "hi-IN";
+  u.lang = getSpeechLanguage();
+  const chosenVoice = getSelectedSpeechVoice();
+  if(chosenVoice) u.voice = chosenVoice;
   u.rate = 1.02;
   u.onend = function(){
     if(!voiceActive || voicePaused) return;
@@ -437,7 +465,7 @@ function startLiveMicTurn(){
   try{
     const rec = new SR();
     liveRecognition = rec;
-    rec.lang = "hi-IN";
+    rec.lang = getSpeechLanguage();
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     liveListening = true;
@@ -485,7 +513,7 @@ function startLiveMicTurn(){
   }
 }
 
-async function sendLiveDostMessage(text){
+async function sendLiveDostMessage(text, attachment){
   const q = String(text || "").trim();
   if(!q || liveSending) return;
 
@@ -501,7 +529,11 @@ async function sendLiveDostMessage(text){
   }
   currentId = c.id;
   if(!Array.isArray(c.messages)) c.messages = [];
-  c.messages.push({ role: "user", parts: [{ text: q }] });
+  const liveParts = [];
+  if(attachment && attachment.inlineData) liveParts.push({ inlineData: attachment.inlineData });
+  if(q) liveParts.push({ text: q });
+  if(!liveParts.length) liveParts.push({ text: "Please inspect the attached media." });
+  c.messages.push({ role: "user", parts: liveParts });
   if(c.messages.length === 1 || c.title === "New Chat"){
     c.title = q.slice(0, 30);
   }
@@ -514,7 +546,7 @@ async function sendLiveDostMessage(text){
     const contents = c.messages.slice(-16).map(function(m){
       return { role: (m.role === "model" ? "model" : "user"), parts: m.parts };
     });
-    const reply = await geminiCall(PERSONA, contents);
+    const reply = await geminiCall(PERSONA + "\n\nLANGUAGE PREFERENCE: " + getLanguageInstruction(), contents);
     c.messages.push({ role: "model", parts: [{ text: reply }] });
     c.lastActive = Date.now();
     saveState();
@@ -568,7 +600,17 @@ function renderLiveMessagesBox(box){
     row.style.whiteSpace = "pre-wrap";
     row.style.background = m.role === "user" ? "rgba(59,130,246,0.22)" : "rgba(255,255,255,0.07)";
     const txt = (m.parts || []).map(function(p){ return p && typeof p.text === "string" ? p.text : ""; }).join("\n").trim();
-    row.textContent = (m.role === "user" ? "Tum: " : "RAM-AI: ") + txt;
+    const textNode = document.createElement("div");
+    textNode.textContent = (m.role === "user" ? "Tum: " : "RAM-AI: ") + txt;
+    row.appendChild(textNode);
+    (m.parts || []).forEach(function(part){
+      if(!part || !part.inlineData) return;
+      const mime = part.inlineData.mimeType || "image/png";
+      let media = null;
+      if(mime.indexOf("image/") === 0) media = document.createElement("img");
+      else if(mime.indexOf("video/") === 0){ media = document.createElement("video"); media.controls = true; }
+      if(media){ media.src = "data:" + mime + ";base64," + part.inlineData.data; media.style.maxWidth="180px"; media.style.maxHeight="180px"; media.style.display="block"; media.style.marginTop="7px"; media.style.borderRadius="9px"; row.appendChild(media); }
+    });
     box.appendChild(row);
   });
   box.scrollTop = box.scrollHeight;
@@ -668,6 +710,16 @@ function openLiveDostModal(autoStartLive){
     controls.appendChild(speakReplyBtn);
     controls.appendChild(stopSpeakBtn);
     controls.appendChild(micListenBtn);
+    const liveAttachBtn = document.createElement("button"); liveAttachBtn.type="button"; liveAttachBtn.textContent="📎 Photo/Video";
+    liveAttachBtn.style.cssText="padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:#1e2636;color:#fff;cursor:pointer";
+    const liveFileInput=document.createElement("input"); liveFileInput.type="file"; liveFileInput.accept="image/*,video/*"; liveFileInput.hidden=true;
+    liveAttachBtn.addEventListener("click",()=>liveFileInput.click());
+    liveFileInput.addEventListener("change",async function(){ const f=liveFileInput.files&&liveFileInput.files[0]; if(!f)return;
+      if(f.size>MAX_INLINE){setLiveStatus("⚠️ File 5 MB se badi hai. Chhoti photo/video select karo.");liveFileInput.value="";return;}
+      try{const b64=await readFileBase64(f);livePendingAttachment={inlineData:{mimeType:f.type||"application/octet-stream",data:b64},name:f.name};setLiveStatus("📎 "+f.name+" ready — ab message bhejo.");}
+      catch(err){setLiveStatus("File read nahi ho payi.");} liveFileInput.value="";
+    });
+    controls.appendChild(liveAttachBtn); controls.appendChild(liveFileInput);
 
     const msgBox = document.createElement("div");
     msgBox.className = "live-dost-msgs";
@@ -708,6 +760,10 @@ function openLiveDostModal(autoStartLive){
     inputRow.appendChild(sendLiveBtn);
 
     card.appendChild(head);
+    const cloudOrb = document.createElement("div");
+    cloudOrb.className = "live-cloud-orb";
+    cloudOrb.setAttribute("aria-label", "RAM-AI live voice orb");
+    card.appendChild(cloudOrb);
     card.appendChild(statusBar);
     card.appendChild(controls);
     card.appendChild(msgBox);
@@ -751,10 +807,11 @@ function openLiveDostModal(autoStartLive){
 
     function triggerManualLiveSend(){
       const q = liveInput.value.trim();
-      if(!q) return;
+      if(!q && !livePendingAttachment) return;
       liveInput.value = "";
       liveSessionActive = true;
-      sendLiveDostMessage(q);
+      sendLiveDostMessage(q, livePendingAttachment);
+       livePendingAttachment = null;
     }
 
     sendLiveBtn.addEventListener("click", triggerManualLiveSend);
@@ -1033,7 +1090,7 @@ async function sendMain(){
     });
     if(contents.length === 0) contents.push({ role: "user", parts: [{ text: "Hello" }] });
 
-    const answer = await geminiCall(PERSONA, contents);
+    const answer = await geminiCall(PERSONA + "\n\nLANGUAGE PREFERENCE: " + getLanguageInstruction(), contents);
     if(tb){
       tb.classList.remove("typing");
       if(tBody) tBody.textContent = answer;
@@ -1559,7 +1616,7 @@ function collectDom(){
     "toolBtn","toolModal","toolClose","toolFile","fileReport","toolMessages","toolInput","toolSend",
     "crackOpenBtn","crackModal","crackClose","crackFile","crackSelect","crackReport","crackStatus",
     "crackMessages","crackInput","crackSend",
-    "settingsModal","apiKeyInput","saveKeyBtn",
+    "settingsModal","apiKeyInput","saveKeyBtn","settingsBtn","languageSelect","languageCustomInput","speechLangSelect","speechLangCustomInput","voiceGenderSelect","voiceSelect","savePrefsBtn","closeSettingsBtn",
     "aiKeyboard","keyboardBtn"
   ];
   ids.forEach(function(id){ ui[id] = gbi(id); });
@@ -1697,6 +1754,28 @@ function bindEvents(){
   }
 
   /* --- Settings --- */
+  if(ui.settingsBtn) ui.settingsBtn.addEventListener("click", function(){
+    if(ui.settingsModal) ui.settingsModal.classList.remove("hidden");
+    if(ui.languageSelect) ui.languageSelect.value=ramaiPrefs.language||"auto";
+    if(ui.languageCustomInput) ui.languageCustomInput.value=ramaiPrefs.languageCustom||"";
+    if(ui.speechLangSelect) ui.speechLangSelect.value=ramaiPrefs.speechLang||"hi-IN";
+    if(ui.speechLangCustomInput) ui.speechLangCustomInput.value=ramaiPrefs.speechLangCustom||"";
+    if(ui.voiceGenderSelect) ui.voiceGenderSelect.value=ramaiPrefs.voiceGender||"any";
+    populateVoiceOptions();
+  });
+  if(ui.closeSettingsBtn) ui.closeSettingsBtn.addEventListener("click",function(){if(ui.settingsModal)ui.settingsModal.classList.add("hidden");});
+  if(ui.savePrefsBtn) ui.savePrefsBtn.addEventListener("click",function(){
+    ramaiPrefs.language=ui.languageSelect?ui.languageSelect.value:"auto";
+    ramaiPrefs.languageCustom=ui.languageCustomInput?ui.languageCustomInput.value.trim():"";
+    ramaiPrefs.speechLang=ui.speechLangSelect?ui.speechLangSelect.value:"hi-IN";
+    ramaiPrefs.speechLangCustom=ui.speechLangCustomInput?ui.speechLangCustomInput.value.trim():"";
+    ramaiPrefs.voiceGender=ui.voiceGenderSelect?ui.voiceGenderSelect.value:"any";
+    ramaiPrefs.voiceURI=ui.voiceSelect?ui.voiceSelect.value:""; savePreferences();
+    if(ui.settingsModal)ui.settingsModal.classList.add("hidden"); alert("Language aur voice settings save ho gayi!");
+  });
+  if(ui.voiceGenderSelect) ui.voiceGenderSelect.addEventListener("change",function(){ramaiPrefs.voiceGender=ui.voiceGenderSelect.value;ramaiPrefs.voiceURI="";populateVoiceOptions();});
+  if(ui.speechLangSelect) ui.speechLangSelect.addEventListener("change",function(){ramaiPrefs.speechLang=ui.speechLangSelect.value;ramaiPrefs.voiceURI="";populateVoiceOptions();});
+  if(window.speechSynthesis) window.speechSynthesis.onvoiceschanged=populateVoiceOptions;
   if(ui.saveKeyBtn) ui.saveKeyBtn.addEventListener("click", function(){
     const v = ((ui.apiKeyInput && ui.apiKeyInput.value) || "").trim();
     if(!v){ alert("Key khali hai!"); return; }
@@ -1710,6 +1789,7 @@ function bindEvents(){
 function initApp(){
   collectDom();
   loadState();
+  loadPreferences();
   apiKey = safeGet(LS_KEY);
   if(!apiKey && ui.settingsModal) ui.settingsModal.classList.remove("hidden");
   renderHistory();
