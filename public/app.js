@@ -137,22 +137,30 @@ const ui = {};
 
 /* ================= UTILS ================= */
 function safeGet(k){ try{ return localStorage.getItem(k) || ""; }catch(e){ return ""; } }
-function safeSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){ console.warn("LS fail", e); } }
+function safeSet(k,v){ try{ localStorage.setItem(k,v); return true; }catch(e){ return false; } }
 function uid(){ return "c" + Date.now() + "_" + Math.floor(Math.random()*9999); }
 function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 
 function saveState(){
-  try{
-    safeSet(LS_CHATS, JSON.stringify(chats));
-  }catch(e){
-    console.warn("LS chats save fail", e);
+  let ok = safeSet(LS_CHATS, JSON.stringify(chats));
+  if(!ok){
+    try{
+      const lightweightChats = chats.slice(0, 10).map(function(c){
+        return Object.assign({}, c, {
+          messages: (c.messages || []).slice(-12).map(function(m){
+            return Object.assign({}, m, {
+              parts: (m.parts || []).filter(function(p){ return !(p && p.inlineData); })
+            });
+          })
+        });
+      });
+      safeSet(LS_CHATS, JSON.stringify(lightweightChats));
+    }catch(e){}
   }
   try{
-    safeSet(LS_TOOLS, JSON.stringify(toolChat));
-    safeSet(LS_CRACKS, JSON.stringify(crackChat));
-  }catch(e){
-    console.warn("LS aux save fail", e);
-  }
+    safeSet(LS_TOOLS, JSON.stringify(toolChat.slice(-20)));
+    safeSet(LS_CRACKS, JSON.stringify(crackChat.slice(-20)));
+  }catch(e){}
 }
 function loadState(){
   try{ chats = JSON.parse(safeGet(LS_CHATS)) || []; }catch(e){ chats = []; }
@@ -450,9 +458,9 @@ function parseEditPreset(promptText){
   } else if(/bright|roshni|light/.test(p)){
     cfg.label = "Bright & Clean";
     cfg.filter = "brightness(1.22) contrast(1.08) saturate(1.12)";
-  } else if(/dark|moody|shadow/.test(p)){
+  } else if(/dark|moody|shadow|kam\s*kar/.test(p)){
     cfg.label = "Moody Dark";
-    cfg.filter = "brightness(0.86) contrast(1.24) saturate(1.05)";
+    cfg.filter = "brightness(0.82) contrast(1.20) saturate(1.06)";
   }
 
   if(/flip|mirror/.test(p)){
@@ -1923,7 +1931,7 @@ async function handlePick(fileList){
   }
 }
 
-/* ================= SEND MAIN (PROBLEM/ERROR FIX FIRST; EDIT ONLY WHEN ASKED) ================= */
+/* ================= SEND MAIN ================= */
 async function sendMain(){
   if(isMainGenerating){
     if(activeAbortCtrl){
@@ -1951,10 +1959,8 @@ async function sendMain(){
 
   const promptForModel = isImageAttach
     ? (wantPhotoEdit
-        ? (raw || "Is photo ko edit karke aur behtar banao") + "\n\n(Edited photo aur download button attach kiya gaya hai — jo edit kiya gaya hai uski short summary aur tips do.)"
-        : (raw
-            ? raw + "\n\n(Is photo/screenshot ko dekh kar problem/error samjhao aur seedha step-by-step fix/solution do.)"
-            : "Is photo/screenshot ko dekh kar samjho ki ismein kya error/problem hai aur uska seedha step-by-step fix/solution do."))
+        ? raw
+        : (raw || "Is photo/screenshot ko dekh kar samjho ki ismein kya error/problem hai aur uska seedha step-by-step fix/solution do."))
     : (raw || "Please inspect the attached file and give full solution.");
 
   const parts = [];
@@ -1976,7 +1982,6 @@ async function sendMain(){
   ui.userInput.style.height = "auto";
   clearPendingAttachment();
 
-  /* Instant first reply for greetings/simple prompts without attachment */
   const quickReply = !att ? getInstantFirstReply(raw) : "";
   if(quickReply){
     const qb = makeBubble(ui.messages, "ai");
@@ -2037,7 +2042,7 @@ async function sendMain(){
 
   try{
     const contents = [];
-    c.messages.slice(-8).forEach(function(m){
+    c.messages.slice(-6).forEach(function(m){
       if(m && m.parts) contents.push({ role: (m.role === "model" ? "model" : "user"), parts: m.parts });
     });
     if(contents.length === 0) contents.push({ role: "user", parts: [{ text: "Hello" }] });
@@ -2876,4 +2881,4 @@ if(document.readyState === "loading"){
   initApp();
 }
 
-console.log("[RAM-AI] Loaded ✔ (Strict Photo Edit Trigger + Problem Fix First + Download Card)");
+console.log("[RAM-AI] Loaded ✔ (Safe Quota Save + Strict Edit Trigger + Image Support)");
