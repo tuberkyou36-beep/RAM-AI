@@ -13,7 +13,7 @@
 <header class="topbar">
   <button id="menuBtn" class="icon-btn" type="button">☰</button>
   <div class="brand"><span class="dot"></span>RAM<span class="accent">-AI</span></div>
-  <button id="toolBtn" class="icon-btn" type="button">🛠️</button>
+  <div class="top-actions"><button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings" title="Settings">⚙️</button><button id="toolBtn" class="icon-btn" type="button">🛠️</button></div>
 </header>
 
 <!-- ===== SIDEBAR ===== -->
@@ -141,8 +141,29 @@
 <!-- ===== SETTINGS ===== -->
 <section id="settingsModal" class="tool-modal hidden">
   <div class="tool-inner settings-box">
-    <div class="logo-ring small">🔑</div>
-    <h2>Google Gemini API Key</h2>
+    <div class="settings-head"><div class="logo-ring small">⚙️</div><button id="closeSettingsBtn" class="icon-btn" type="button" aria-label="Close settings">✕</button></div>
+    <h2>RAM-AI Settings</h2>
+    <div class="settings-section">
+      <h3>🌍 Chat Language</h3>
+      <p class="muted">AI ke jawab ki language select karo.</p>
+      <select id="languageSelect" class="settings-select">
+        <option value="auto">Automatic — user ki language</option><option value="Custom">Other — type language below</option><option>Hindi</option><option>English</option><option>Hinglish</option><option>Bengali</option><option>Assamese</option><option>Urdu</option><option>Arabic</option><option>Chinese</option><option>Japanese</option><option>Korean</option><option>Spanish</option><option>French</option><option>German</option><option>Portuguese</option><option>Russian</option><option>Italian</option><option>Turkish</option><option>Indonesian</option><option>Thai</option><option>Vietnamese</option><option>Punjabi</option><option>Marathi</option><option>Tamil</option><option>Telugu</option><option>Gujarati</option><option>Kannada</option><option>Malayalam</option><option>Nepali</option><option>Persian</option><option>Swahili</option>
+      </select>
+      <input id="languageCustomInput" class="settings-select" type="text" placeholder="Other language name (e.g. Odia, Sanskrit)" />
+    </div>
+    <div class="settings-section">
+      <h3>🔊 AI Voice</h3><p class="muted">Device/browser mein available voices hi dikhengi.</p>
+      <label class="settings-label">Speech language</label>
+      <select id="speechLangSelect" class="settings-select">
+        <option value="hi-IN">Hindi (India)</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="bn-IN">Bengali (India)</option><option value="as-IN">Assamese (India)</option><option value="ur-PK">Urdu</option><option value="ar-SA">Arabic</option><option value="zh-CN">Chinese</option><option value="ja-JP">Japanese</option><option value="ko-KR">Korean</option><option value="es-ES">Spanish</option><option value="fr-FR">French</option><option value="de-DE">German</option><option value="pt-BR">Portuguese</option><option value="ru-RU">Russian</option><option value="it-IT">Italian</option><option value="tr-TR">Turkish</option><option value="pa-IN">Punjabi</option><option value="ta-IN">Tamil</option><option value="te-IN">Telugu</option><option value="mr-IN">Marathi</option><option value="gu-IN">Gujarati</option><option value="ml-IN">Malayalam</option><option value="custom">Other / custom language tag</option>
+      </select>
+      <input id="speechLangCustomInput" class="settings-select" type="text" placeholder="Custom speech language tag, e.g. or-IN" />
+      <label class="settings-label">Voice type</label><select id="voiceGenderSelect" class="settings-select"><option value="any">All / Automatic</option><option value="female">Female</option><option value="male">Male</option></select>
+      <label class="settings-label">Available voice</label><select id="voiceSelect" class="settings-select"><option value="">Automatic</option></select>
+    </div>
+    <button id="savePrefsBtn" class="primary-btn" type="button">Save Language &amp; Voice</button>
+    <div class="settings-divider"></div>
+    <h3>🔑 Google Gemini API Key</h3>
     <p class="muted">Key sirf browser localStorage me save hogi.<br>
     <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Free key yahan se lo →</a></p>
     <input id="apiKeyInput" type="password" placeholder="AIza..." />
