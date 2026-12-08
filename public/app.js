@@ -1,5 +1,5 @@
 /* =====================================================================
-   RAM-AI — app.js  (FULL LOGIC — sab kuch isi 1 file me)
+   RAM-AI / RAM GPT — app.js  (FULL LOGIC — sab kuch isi 1 file me)
    Main Chat + AI Keyboard + History + Voice + ToolBox + LIB Crack AI
    ===================================================================== */
 "use strict";
@@ -34,8 +34,10 @@ const PERSONA =
 "3. CLEAN SEPARATION: Agar user bole 'code aur button alag rakho' ya 'switch/case ke hisab se button banao', to:\n" +
 "   - Pehle clean state variable + UI button/toggle code do (jisse flag ON/OFF ho),\n" +
 "   - Aur doosre block me exact case/handler logic do jo us flag ko read kare.\n" +
-"4. FORMATTING: Har code snippet ko proper fenced code block (```cpp, ```java, ```lua, ```js, etc.) me likho, aur explanation chhota aur seedha rakho.\n" +
-"5. SPEED & CLARITY: Bina faltu lambi bhumika ke seedha exact solution aur clean code do.";
+"4. UNIVERSAL PHOTO ERROR & EDITING FIXER: Jab bhi user koi photo ya error screenshot bheje (chahe compilation error, NDK/C++/Java/JS/PHP error, UI layout issue, ya photo editing/enhancement/retouching se juda sawal ho), " +
+"to photo ko dekh kar turant samjho ki kya problem ya requirement hai, aur bina user ke pooche poora step-by-step fix, clean code, ya editing workflow do.\n" +
+"5. FORMATTING: Har code snippet ko proper fenced code block (```cpp, ```java, ```lua, ```js, etc.) me likho, aur explanation chhota aur seedha rakho.\n" +
+"6. SPEED & CLARITY: Bina faltu lambi bhumika ke seedha exact solution aur clean code do.";
 
 const CRACK_PERSONA =
 "Tum 'LIB-CRACK-AI' ho — RAM-AI ka binary & code-analysis mode. User ke uploaded .so/.dex se EXTRACTED strings/symbols diye gaye hai. " +
@@ -161,13 +163,13 @@ function getInstantFirstReply(text){
     return "Hello! Main RAM-AI hoon — boliye, aaj kya banana ya fix karna hai?";
   }
   if(/^(kaun ho tum|who are you|tum kaun ho|apna naam batao|name)[\s!?.]*$/i.test(clean)){
-    return "Main RAM-AI hoon — aapka coding aur development assistant. Code, UI, bug fix ya kisi bhi topic par seedha pooch sakte hain.";
+    return "Main RAM-AI hoon — aapka coding aur development assistant. Code, UI, bug fix, ya photo/error/editing analysis ke liye seedha pooch sakte hain.";
   }
   if(/^(kya haal hai|kaise ho|how are you|kya scene hai|sab badhiya)[\s!?.]*$/i.test(clean)){
     return "Ekdam mast! Aap bataiye, kaunse project ya code par kaam chal raha hai?";
   }
   if(/^(thanks|thank you|shukriya|dhanyawad|thx)[\s!?.]*$/i.test(clean)){
-    return "Welcome! Koi aur kaam ya code update ho toh turant bataiye.";
+    return "Welcome! Koi aur kaam, photo/error fix ya code update ho toh turant bataiye.";
   }
   return "";
 }
@@ -295,7 +297,6 @@ async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
         const em = extractBackendError(errData || rawErr, r.status);
         lastErr = "API Error: " + em;
 
-        /* Fallback to non-streaming /api/chat if streaming fails with generic Gemini error */
         if(!signal || !signal.aborted){
           try{
             const fallbackTxt = await callNonStreamBackend(activeModel, systemPrompt, contents, signal);
@@ -381,6 +382,189 @@ async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
 
 async function geminiCall(systemPrompt, contents){
   return await geminiStreamCall(systemPrompt, contents, null, null);
+}
+
+/* ================= BUILT-IN PHOTO EDITOR + DOWNLOADER ================= */
+function isPhotoEditingRequest(promptText){
+  const p = String(promptText || "").toLowerCase();
+  return /edit|enhance|pro|hd|bright|dark|contrast|saturat|bw|black.*white|gray|sepia|warm|cool|crop|square|flip|mirror|rotate|blur|text|watermark|filter|sundar|achha|behtar|banao/.test(p);
+}
+
+function parseEditPreset(promptText){
+  const p = String(promptText || "").toLowerCase();
+  const cfg = {
+    label: "HD Pro Enhance",
+    filter: "brightness(1.08) contrast(1.12) saturate(1.18)",
+    rotateDeg: 0,
+    flipX: false,
+    cropSquare: false,
+    textOverlay: ""
+  };
+
+  if(/gray|black.*white|\bbw\b/.test(p)){
+    cfg.label = "Black & White Pro";
+    cfg.filter = "grayscale(100%) contrast(1.18)";
+  } else if(/sepia|vintage|retro/.test(p)){
+    cfg.label = "Vintage Sepia";
+    cfg.filter = "sepia(78%) contrast(1.08) brightness(1.03)";
+  } else if(/warm|golden|sunset/.test(p)){
+    cfg.label = "Warm Glow";
+    cfg.filter = "brightness(1.06) contrast(1.10) saturate(1.32) hue-rotate(-8deg)";
+  } else if(/cool|cyber|blue/.test(p)){
+    cfg.label = "Cool Tone";
+    cfg.filter = "brightness(1.04) contrast(1.12) saturate(1.15) hue-rotate(14deg)";
+  } else if(/bright|roshni|light/.test(p)){
+    cfg.label = "Bright & Clean";
+    cfg.filter = "brightness(1.22) contrast(1.08) saturate(1.12)";
+  } else if(/dark|moody|shadow/.test(p)){
+    cfg.label = "Moody Dark";
+    cfg.filter = "brightness(0.86) contrast(1.24) saturate(1.05)";
+  }
+
+  if(/flip|mirror/.test(p)){
+    cfg.flipX = true;
+    cfg.label += " + Flip";
+  }
+  if(/square|1:1|dp|avatar/.test(p)){
+    cfg.cropSquare = true;
+    cfg.label += " + 1:1 Crop";
+  }
+
+  const textMatch = String(promptText || "").match(/(?:text|likho|write|watermark)\s*[:=-]?\s*["']?([^"'\n]{1,40})["']?/i);
+  if(textMatch && textMatch[1] && !/edit|photo|image|karo|banao|fix/i.test(textMatch[1].trim())){
+    cfg.textOverlay = textMatch[1].trim();
+  }
+
+  return cfg;
+}
+
+function editImageWithCanvas(inlineData, promptText){
+  return new Promise(function(resolve, reject){
+    if(!inlineData || !inlineData.data){
+      reject(new Error("Image data missing"));
+      return;
+    }
+    const img = new Image();
+    img.onload = function(){
+      try{
+        const cfg = parseEditPreset(promptText);
+        let srcX = 0, srcY = 0, srcW = img.naturalWidth || img.width, srcH = img.naturalHeight || img.height;
+        if(!srcW || !srcH){
+          reject(new Error("Invalid image dimensions"));
+          return;
+        }
+
+        if(cfg.cropSquare){
+          const side = Math.min(srcW, srcH);
+          srcX = Math.floor((srcW - side) / 2);
+          srcY = Math.floor((srcH - side) / 2);
+          srcW = side;
+          srcH = side;
+        }
+
+        const maxDim = 1440;
+        let outW = srcW;
+        let outH = srcH;
+        if(outW > maxDim || outH > maxDim){
+          const ratio = Math.min(maxDim / outW, maxDim / outH);
+          outW = Math.round(outW * ratio);
+          outH = Math.round(outH * ratio);
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = outW;
+        canvas.height = outH;
+        const ctx = canvas.getContext("2d");
+        if(!ctx){
+          reject(new Error("Canvas context unavailable"));
+          return;
+        }
+
+        ctx.save();
+        ctx.filter = cfg.filter;
+        if(cfg.flipX){
+          ctx.translate(outW, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, outW, outH);
+        ctx.restore();
+
+        if(cfg.textOverlay){
+          const fontSize = Math.max(18, Math.round(outW * 0.04));
+          ctx.font = "700 " + fontSize + "px sans-serif";
+          ctx.textAlign = "right";
+          ctx.textBaseline = "bottom";
+          const pad = Math.max(14, Math.round(outW * 0.03));
+          ctx.lineWidth = Math.max(3, Math.round(fontSize * 0.14));
+          ctx.strokeStyle = "rgba(0,0,0,0.75)";
+          ctx.strokeText(cfg.textOverlay, outW - pad, outH - pad);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(cfg.textOverlay, outW - pad, outH - pad);
+        }
+
+        const dataUrl = canvas.toDataURL("image/png", 0.92);
+        const base64Only = dataUrl.split(",")[1] || "";
+        resolve({
+          inlineData: { mimeType: "image/png", data: base64Only },
+          dataUrl: dataUrl,
+          label: cfg.label
+        });
+      }catch(err){
+        reject(err);
+      }
+    };
+    img.onerror = function(){ reject(new Error("Image load failed")); };
+    img.src = "data:" + (inlineData.mimeType || "image/jpeg") + ";base64," + inlineData.data;
+  });
+}
+
+function appendEditedImageCard(container, editedObj, fileName){
+  if(!container || !editedObj || !editedObj.dataUrl) return;
+  const box = document.createElement("div");
+  box.className = "edited-photo-card";
+  box.style.marginTop = "10px";
+  box.style.padding = "10px";
+  box.style.borderRadius = "12px";
+  box.style.background = "rgba(15, 23, 42, 0.85)";
+  box.style.border = "1px solid rgba(56, 189, 248, 0.35)";
+
+  const tag = document.createElement("div");
+  tag.textContent = "✨ Edited Photo (" + (editedObj.label || "Pro") + ")";
+  tag.style.fontSize = "12px";
+  tag.style.fontWeight = "600";
+  tag.style.color = "#7dd3fc";
+  tag.style.marginBottom = "8px";
+
+  const previewImg = document.createElement("img");
+  previewImg.src = editedObj.dataUrl;
+  previewImg.alt = "Edited Photo";
+  previewImg.style.maxWidth = "260px";
+  previewImg.style.width = "100%";
+  previewImg.style.borderRadius = "10px";
+  previewImg.style.display = "block";
+  previewImg.style.marginBottom = "10px";
+
+  const dlBtn = document.createElement("a");
+  dlBtn.href = editedObj.dataUrl;
+  const cleanBase = String(fileName || "ram-gpt-edited").replace(/\.[^.]+$/, "");
+  dlBtn.download = cleanBase + "-edited.png";
+  dlBtn.textContent = "⬇ Download Edited Photo";
+  dlBtn.style.display = "inline-flex";
+  dlBtn.style.alignItems = "center";
+  dlBtn.style.gap = "6px";
+  dlBtn.style.padding = "8px 14px";
+  dlBtn.style.borderRadius = "9px";
+  dlBtn.style.background = "linear-gradient(135deg, #22c55e, #16a34a)";
+  dlBtn.style.color = "#051109";
+  dlBtn.style.fontWeight = "700";
+  dlBtn.style.fontSize = "13px";
+  dlBtn.style.textDecoration = "none";
+  dlBtn.style.cursor = "pointer";
+
+  box.appendChild(tag);
+  box.appendChild(previewImg);
+  box.appendChild(dlBtn);
+  container.appendChild(box);
 }
 
 /* ================= VOICE POP-UP & INSTANT CHUNK ENGINE ================= */
@@ -1411,6 +1595,8 @@ function renderMediaPart(part, bubble){
   }
   media.src = "data:" + mime + ";base64," + part.inlineData.data;
   media.style.maxWidth = "230px";
+  media.style.borderRadius = "10px";
+  media.style.marginTop = "4px";
   target.appendChild(media);
 }
 
@@ -1501,7 +1687,14 @@ function renderMainMessages(){
         }
         msgText += (msgText ? "\n" : "") + p.text;
       } else if(p.inlineData){
-        renderMediaPart(p, b);
+        if(p._isEditedResult && String(p.inlineData.mimeType || "").indexOf("image/") === 0){
+          appendEditedImageCard(body, {
+            dataUrl: "data:" + p.inlineData.mimeType + ";base64," + p.inlineData.data,
+            label: p._editLabel || "Edited"
+          }, p._fileName || "ram-gpt");
+        } else {
+          renderMediaPart(p, b);
+        }
       }
     });
     if(m.role !== "user" && msgText.trim()){
@@ -1511,15 +1704,79 @@ function renderMainMessages(){
   ui.messages.scrollTop = ui.messages.scrollHeight;
 }
 
-/* ================= ATTACHMENTS ================= */
-function setPendingChip(label){
-  pendingAttach = label;
+/* ================= ATTACHMENTS (SELECT + PREVIEW + CLOSE ✕ + RE-SELECT) ================= */
+function clearPendingAttachment(){
+  pendingAttach = null;
+  [ui.filePhoto, ui.fileAny, ui.fileVideo].forEach(function(inp){
+    if(inp) inp.value = "";
+  });
+  if(ui.attachPreview){
+    ui.attachPreview.innerHTML = "";
+  }
+}
+
+function setPendingAttachment(attObj){
+  pendingAttach = attObj || null;
   if(!ui.attachPreview) return;
   ui.attachPreview.innerHTML = "";
-  if(!label) return;
+  if(!pendingAttach) return;
+
   const chip = document.createElement("div");
-  chip.className = "chip";
-  chip.textContent = label;
+  chip.className = "chip attach-preview-chip";
+  chip.style.display = "inline-flex";
+  chip.style.alignItems = "center";
+  chip.style.gap = "8px";
+  chip.style.padding = "6px 10px";
+  chip.style.borderRadius = "10px";
+  chip.style.background = "rgba(30, 41, 59, 0.92)";
+  chip.style.border = "1px solid rgba(148, 163, 184, 0.35)";
+  chip.style.color = "#f8fafc";
+  chip.style.fontSize = "12px";
+
+  if(pendingAttach.inlineData && String(pendingAttach.inlineData.mimeType || "").indexOf("image/") === 0){
+    const thumb = document.createElement("img");
+    thumb.src = "data:" + pendingAttach.inlineData.mimeType + ";base64," + pendingAttach.inlineData.data;
+    thumb.alt = pendingAttach.name || "Selected photo";
+    thumb.style.width = "38px";
+    thumb.style.height = "38px";
+    thumb.style.objectFit = "cover";
+    thumb.style.borderRadius = "6px";
+    chip.appendChild(thumb);
+  }
+
+  const labelSpan = document.createElement("span");
+  if(pendingAttach.tooBig){
+    labelSpan.textContent = "📎 " + pendingAttach.name + " (" + Math.round(pendingAttach.size/1024) + " KB)";
+  } else {
+    const kb = pendingAttach.inlineData && pendingAttach.inlineData.data
+      ? Math.max(1, Math.round((pendingAttach.inlineData.data.length * 0.75) / 1024))
+      : 0;
+    labelSpan.textContent = "🖼️ " + (pendingAttach.name || "Photo") + (kb ? " (" + kb + " KB)" : "");
+  }
+  chip.appendChild(labelSpan);
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "attach-close-btn";
+  closeBtn.title = "Photo hatayein";
+  closeBtn.setAttribute("aria-label", "Remove selected photo");
+  closeBtn.textContent = "✕";
+  closeBtn.style.background = "rgba(239, 68, 68, 0.2)";
+  closeBtn.style.color = "#fca5a5";
+  closeBtn.style.border = "1px solid rgba(239, 68, 68, 0.45)";
+  closeBtn.style.borderRadius = "6px";
+  closeBtn.style.width = "22px";
+  closeBtn.style.height = "22px";
+  closeBtn.style.lineHeight = "1";
+  closeBtn.style.cursor = "pointer";
+  closeBtn.style.fontWeight = "700";
+
+  closeBtn.addEventListener("click", function(e){
+    e.stopPropagation();
+    clearPendingAttachment();
+  });
+
+  chip.appendChild(closeBtn);
   ui.attachPreview.appendChild(chip);
 }
 
@@ -1538,24 +1795,33 @@ function readFileBase64(file){
 }
 
 async function handlePick(fileList){
-  if(!fileList || !fileList[0]){ setPendingChip(null); pendingAttach = null; return; }
+  if(!fileList || !fileList[0]){
+    clearPendingAttachment();
+    return;
+  }
   const f = fileList[0];
   try{
     if(f.size <= MAX_INLINE){
       const b64 = await readFileBase64(f);
-      pendingAttach = { inlineData: { mimeType: f.type || "application/octet-stream", data: b64 }, name: f.name };
-      setPendingChip("📎 " + f.name + " (" + Math.round(f.size/1024) + " KB)");
+      setPendingAttachment({
+        inlineData: { mimeType: f.type || "image/jpeg", data: b64 },
+        name: f.name
+      });
     } else {
-      pendingAttach = { tooBig: true, name: f.name, size: f.size, type: f.type || "unknown" };
-      setPendingChip("📎 " + f.name + " (bada file — details jayengi)");
+      setPendingAttachment({
+        tooBig: true,
+        name: f.name,
+        size: f.size,
+        type: f.type || "unknown"
+      });
     }
   }catch(e){
-    setPendingChip(null); pendingAttach = null;
+    clearPendingAttachment();
     alert("File read fail: " + (e && e.message ? e.message : e));
   }
 }
 
-/* ================= SEND MAIN (INSTANT FIRST REPLY + STREAMING + RGB THINKING) ================= */
+/* ================= SEND MAIN (AUTO PHOTO EDIT + DOWNLOAD + ERROR FIX) ================= */
 async function sendMain(){
   if(isMainGenerating){
     if(activeAbortCtrl){
@@ -1578,24 +1844,35 @@ async function sendMain(){
   if(!c) return;
   currentId = c.id;
 
+  const isImageAttach = !!(att && att.inlineData && String(att.inlineData.mimeType || "").indexOf("image/") === 0);
+  const wantPhotoEdit = !!(isImageAttach && isPhotoEditingRequest(raw));
+
+  const promptForModel = isImageAttach
+    ? (wantPhotoEdit
+        ? (raw || "Is photo ko edit karke aur behtar banao") + "\n\n(Maine photo edit karke preview aur download button de diya hai — aap jo kiya gaya edit hai uska short summary aur tips do.)"
+        : (raw
+            ? raw + "\n\n(Photo ko dekh kar problem/error samjhao aur full step-by-step fix ya editing solution do.)"
+            : "Is photo ko dekh kar samjho ki ismein kya error/problem hai ya kya photo editing/enhancement chahiye, aur uska full step-by-step fix/solution do."))
+    : (raw || "Please inspect the attached file and give full solution.");
+
   const parts = [];
   if(att){
     if(att.inlineData) parts.push({ inlineData: att.inlineData });
     else if(att.tooBig) parts.push({ text: "[Attachment: " + att.name + ", " + Math.round(att.size/1024) + "KB, type " + att.type + "]" });
   }
-  if(raw) parts.push({ text: raw });
+  parts.push({ text: promptForModel });
 
   if(!Array.isArray(c.messages)) c.messages = [];
   c.messages.push({ role: "user", parts: parts });
   if(c.messages.length === 1 || c.title === "New Chat"){
-    c.title = (raw || (att && att.name) || "Chat").slice(0, 30);
+    c.title = (raw || (att && att.name) || "Photo Chat").slice(0, 30);
   }
 
   renderMainMessages();
 
   ui.userInput.value = "";
   ui.userInput.style.height = "auto";
-  setPendingChip(null);
+  clearPendingAttachment();
 
   /* Instant first reply for greetings/simple prompts without attachment */
   const quickReply = !att ? getInstantFirstReply(raw) : "";
@@ -1617,12 +1894,21 @@ async function sendMain(){
   const tBody = getBubbleBody(tb);
   if(tb && tBody){
     tb.classList.add("rgb-streaming-bubble");
-    tBody.appendChild(createRgbThinkingNode("Thinking..."));
+    tBody.appendChild(createRgbThinkingNode(wantPhotoEdit ? "Editing photo..." : (isImageAttach ? "Fixing from photo..." : "Thinking...")));
   }
 
   const abortCtrl = new AbortController();
   activeAbortCtrl = abortCtrl;
   setMainGeneratingState(true);
+
+  let editedResult = null;
+  if(wantPhotoEdit){
+    try{
+      editedResult = await editImageWithCanvas(att.inlineData, raw);
+    }catch(editErr){
+      editedResult = null;
+    }
+  }
 
   let streamedText = "";
   let renderPending = false;
@@ -1642,6 +1928,7 @@ async function sendMain(){
       liveContent.className = "stream-live-content";
       liveContent.textContent = streamedText;
       tBody.appendChild(liveContent);
+      if(editedResult) appendEditedImageCard(tBody, editedResult, att.name);
       if(ui.messages) ui.messages.scrollTop = ui.messages.scrollHeight;
     });
   }
@@ -1667,10 +1954,21 @@ async function sendMain(){
       if(tBody){
         tBody.innerHTML = "";
         renderFormattedText(tBody, answer);
+        if(editedResult) appendEditedImageCard(tBody, editedResult, att.name);
       }
       attachAiSpeaker(tb, function(){ return answer; });
     }
-    c.messages.push({ role: "model", parts: [{ text: answer }] });
+
+    const aiParts = [{ text: answer }];
+    if(editedResult && editedResult.inlineData){
+      aiParts.push({
+        inlineData: editedResult.inlineData,
+        _isEditedResult: true,
+        _editLabel: editedResult.label,
+        _fileName: att.name
+      });
+    }
+    c.messages.push({ role: "model", parts: aiParts });
   }catch(e){
     const stopped = e && e.message === "Stopped";
     const finalTxt = stopped
@@ -1683,10 +1981,21 @@ async function sendMain(){
         tBody.innerHTML = "";
         if(stopped && streamedText) renderFormattedText(tBody, finalTxt);
         else tBody.textContent = finalTxt;
+        if(editedResult) appendEditedImageCard(tBody, editedResult, att.name);
       }
       attachAiSpeaker(tb, function(){ return finalTxt; });
     }
-    c.messages.push({ role: "model", parts: [{ text: finalTxt }] });
+
+    const aiErrParts = [{ text: finalTxt }];
+    if(editedResult && editedResult.inlineData){
+      aiErrParts.push({
+        inlineData: editedResult.inlineData,
+        _isEditedResult: true,
+        _editLabel: editedResult.label,
+        _fileName: att.name
+      });
+    }
+    c.messages.push({ role: "model", parts: aiErrParts });
   }finally{
     activeAbortCtrl = null;
     setMainGeneratingState(false);
@@ -1755,7 +2064,7 @@ function getLastAiText(){
 }
 
 function assistantIntro(){
-  const line = "Main hoon RAM Bhai ka personal AI assistant! Main aapki kya madad kar sakta hun? Coding, mod menu logic, ya koi bhi technical sawal ho — seedha bolo!";
+  const line = "Main hoon RAM Bhai ka personal AI assistant! Main aapki kya madad kar sakta hun? Coding, photo/error fix, photo editing + download, mod menu logic, ya koi bhi technical sawal ho — seedha bolo!";
   ensureNewChat();
   const c = currentChat();
   if(c){
@@ -2307,7 +2616,7 @@ function bindEvents(){
     autoGrowTextarea(ui.userInput);
   }
 
-  /* --- Plus menu --- */
+  /* --- Plus menu (Gallery Photo / Video / File) --- */
   if(ui.plusBtn) ui.plusBtn.addEventListener("click", function(e){
     e.stopPropagation();
     if(ui.plusMenu) ui.plusMenu.classList.toggle("hidden");
@@ -2322,9 +2631,16 @@ function bindEvents(){
       b.addEventListener("click", function(){
         const t = b.getAttribute("data-type");
         if(ui.plusMenu) ui.plusMenu.classList.add("hidden");
-        if(t === "photo" && ui.filePhoto) ui.filePhoto.click();
-        else if(t === "video" && ui.fileVideo) ui.fileVideo.click();
-        else if(ui.fileAny) ui.fileAny.click();
+        if(t === "photo" && ui.filePhoto){
+          ui.filePhoto.value = "";
+          ui.filePhoto.click();
+        } else if(t === "video" && ui.fileVideo){
+          ui.fileVideo.value = "";
+          ui.fileVideo.click();
+        } else if(ui.fileAny){
+          ui.fileAny.value = "";
+          ui.fileAny.click();
+        }
       });
     });
   }
@@ -2458,4 +2774,4 @@ if(document.readyState === "loading"){
   initApp();
 }
 
-console.log("[RAM-AI] Loaded ✔ (Instant First Reply + Server Key Mode + Fast Stream + RGB Thinking)");
+console.log("[RAM-AI] Loaded ✔ (Built-in Photo Editor + Download + Universal Fix + Fast Stream)");
