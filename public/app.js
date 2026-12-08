@@ -25,12 +25,13 @@ const PERSONA =
 "Hamesha seedha, tez aur solid jawab do. Unreal Engine cheats, game mod menus, reverse engineering, cybersecurity " +
 "(educational/legal testing), aur har programming language me expert ho. " +
 "Hack-related help educational aur authorized-testing purpose ke liye dete ho. " +
-"Best code turant complete banake do, logic 100% working. Reply user ki language me (Hinglish preferred).";
+"Best code turant complete banake do, logic 100% working. Reply user ki language me (Hinglish preferred). " +
+"For every code answer, put each complete code file or code snippet inside a fenced Markdown code block with the correct language tag (```js, ```html, ```css, ```python, etc.). Put the filename in a short heading immediately above the block when known. Keep explanations outside code blocks. Never mix prose into code; preserve clean indentation and provide complete, copy-ready code.";
 
 const CRACK_PERSONA =
 "Tum 'LIB-CRACK-AI' ho — RAM-AI ka crack-engineering mode. User ke uploaded .so/.dex se EXTRACTED strings/symbols diye gaye hai. " +
 "Unhe sachche evidence maan ke Frida hooks (exact Java_/JNI names), smali patches, native pseudo-code, offsets, " +
-"Il2Cpp/Unity steps do. Output: copy-paste ready code blocks + chhota explanation. Educational/authorized-testing framing. Hinglish me jawab.";
+"Il2Cpp/Unity steps do. Output: copy-paste ready fenced code blocks with language labels, clean indentation, and a short explanation outside the code. Educational/authorized-testing framing. Hinglish me jawab.";
 
 /* ================= STATE ================= */
 let apiKey = "";
@@ -872,6 +873,92 @@ function hideGiantMicAndMountComposerLiveBtn(){
   }
 }
 
+/* ================= SMART MARKDOWN + CODE BLOCKS ================= */
+function appendInlineMarkdown(parent, text){
+  // Safe inline formatting: text is always inserted with textContent, never as HTML.
+  const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;
+  let last = 0, match;
+  while((match = re.exec(text))){
+    if(match.index > last) parent.appendChild(document.createTextNode(text.slice(last, match.index)));
+    const token = match[0];
+    const el = document.createElement(token.startsWith('`') ? 'code' : (token.startsWith('**') ? 'strong' : 'em'));
+    el.textContent = token.startsWith('`') ? token.slice(1,-1) : (token.startsWith('**') ? token.slice(2,-2) : token.slice(1,-1));
+    parent.appendChild(el);
+    last = re.lastIndex;
+  }
+  if(last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
+}
+
+function copyCodeText(code, button){
+  const original = button.textContent;
+  const done = function(){ button.textContent = 'Copied!'; button.classList.add('copied'); setTimeout(function(){ button.textContent = original; button.classList.remove('copied'); }, 1500); };
+  const fail = function(){ button.textContent = 'Select & copy'; setTimeout(function(){ button.textContent = original; }, 1600); };
+  if(navigator.clipboard && window.isSecureContext){
+    navigator.clipboard.writeText(code).then(done).catch(function(){ fallbackCopyCode(code, done, fail); });
+  } else fallbackCopyCode(code, done, fail);
+}
+
+function fallbackCopyCode(code, done, fail){
+  const area = document.createElement('textarea');
+  area.value = code; area.setAttribute('readonly','');
+  area.style.position = 'fixed'; area.style.opacity = '0'; area.style.pointerEvents = 'none';
+  document.body.appendChild(area); area.select();
+  let ok = false;
+  try{ ok = document.execCommand('copy'); }catch(e){}
+  area.remove();
+  if(ok) done(); else fail();
+}
+
+function renderAssistantContent(target, source){
+  if(!target) return;
+  target.textContent = '';
+  const text = String(source || '').replace(/\r\n?/g, '\n');
+  const lines = text.split('\n');
+  let i = 0, paragraph = [], list = null;
+  function flushParagraph(){
+    if(!paragraph.length) return;
+    const p = document.createElement('p');
+    paragraph.forEach(function(line, idx){ if(idx) p.appendChild(document.createElement('br')); appendInlineMarkdown(p, line); });
+    target.appendChild(p); paragraph = [];
+  }
+  function closeList(){ if(list){ target.appendChild(list); list = null; } }
+  while(i < lines.length){
+    const line = lines[i];
+    const fence = line.match(/^\s*```\s*([\w.+#-]*)\s*$/);
+    if(fence){
+      flushParagraph(); closeList();
+      const language = fence[1] || 'code';
+      const codeLines = []; i++;
+      while(i < lines.length && !/^\s*```\s*$/.test(lines[i])){ codeLines.push(lines[i]); i++; }
+      if(i < lines.length) i++;
+      const wrap = document.createElement('section'); wrap.className = 'code-card';
+      const bar = document.createElement('div'); bar.className = 'code-card-head';
+      const lang = document.createElement('span'); lang.className = 'code-language'; lang.textContent = language.toUpperCase();
+      const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'code-copy-btn'; copy.textContent = 'Copy Code';
+      const codeText = codeLines.join('\n');
+      copy.addEventListener('click', function(){ copyCodeText(codeText, copy); });
+      bar.appendChild(lang); bar.appendChild(copy);
+      const pre = document.createElement('pre'); const code = document.createElement('code');
+      code.className = 'language-' + language; code.textContent = codeText;
+      pre.appendChild(code); wrap.appendChild(bar); wrap.appendChild(pre); target.appendChild(wrap);
+      continue;
+    }
+    if(!line.trim()){ flushParagraph(); closeList(); i++; continue; }
+    const heading = line.match(/^\s{0,3}(#{1,3})\s+(.+)$/);
+    if(heading){ flushParagraph(); closeList(); const h=document.createElement('h'+heading[1].length); appendInlineMarkdown(h, heading[2]); target.appendChild(h); i++; continue; }
+    const bullet = line.match(/^\s*[-*+]\s+(.+)$/);
+    const numbered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if(bullet || numbered){
+      flushParagraph();
+      const wanted = numbered ? 'ol' : 'ul';
+      if(!list || list.tagName.toLowerCase() !== wanted){ closeList(); list=document.createElement(wanted); }
+      const li=document.createElement('li'); appendInlineMarkdown(li, (bullet || numbered)[1]); list.appendChild(li); i++; continue;
+    }
+    closeList(); paragraph.push(line); i++;
+  }
+  flushParagraph(); closeList();
+}
+
 /* ================= BUBBLES ================= */
 function makeBubble(container, role){
   if(!container) return null;
@@ -989,14 +1076,14 @@ function renderMainMessages(){
     (m.parts || []).forEach(function(p){
       if(!p) return;
       if(typeof p.text === "string"){
-        body.textContent += (body.textContent ? "\n" : "") + p.text;
         msgText += (msgText ? "\n" : "") + p.text;
       } else if(p.inlineData){
         renderMediaPart(p, b);
       }
     });
-    if(m.role !== "user" && msgText.trim()){
-      attachAiSpeaker(b, function(){ return msgText; });
+    if(msgText.trim()){
+      if(m.role === "user") body.textContent = msgText;
+      else { renderAssistantContent(body, msgText); attachAiSpeaker(b, function(){ return msgText; }); }
     }
   });
   ui.messages.scrollTop = ui.messages.scrollHeight;
@@ -1093,7 +1180,7 @@ async function sendMain(){
     const answer = await geminiCall(PERSONA + "\n\nLANGUAGE PREFERENCE: " + getLanguageInstruction(), contents);
     if(tb){
       tb.classList.remove("typing");
-      if(tBody) tBody.textContent = answer;
+      if(tBody) renderAssistantContent(tBody, answer);
       attachAiSpeaker(tb, function(){ return answer; });
     }
     c.messages.push({ role: "model", parts: [{ text: answer }] });
@@ -1441,7 +1528,7 @@ async function sendTool(){
     const txt = await geminiCall(sys, [{ role: "user", parts: [{ text: convo + "\n\nAb jawab do:" }] }]);
     if(tb){
       tb.classList.remove("typing");
-      if(tBody) tBody.textContent = txt;
+      if(tBody) renderAssistantContent(tBody, txt);
       attachAiSpeaker(tb, function(){ return txt; });
     }
     toolChat.push({ role: "model", text: txt });
@@ -1463,7 +1550,7 @@ function renderToolMessages(){
     const b = makeBubble(ui.toolMessages, m.role);
     const body = getBubbleBody(b);
     const txt = m.text || "";
-    if(body) body.textContent = txt;
+    if(body){ if(m.role === "user") body.textContent = txt; else renderAssistantContent(body, txt); }
     if(b && m.role !== "user" && txt.trim()){
       attachAiSpeaker(b, function(){ return txt; });
     }
@@ -1479,7 +1566,7 @@ function renderCrackMessages(){
     const b = makeBubble(ui.crackMessages, m.role);
     const body = getBubbleBody(b);
     const txt = m.text || "";
-    if(body) body.textContent = txt;
+    if(body){ if(m.role === "user") body.textContent = txt; else renderAssistantContent(body, txt); }
     if(b && m.role !== "user" && txt.trim()){
       attachAiSpeaker(b, function(){ return txt; });
     }
@@ -1590,7 +1677,7 @@ async function sendCrack(){
     const txt = await geminiCall(CRACK_PERSONA, [{ role: "user", parts: [{ text: prompt }] }]);
     if(tb){
       tb.classList.remove("typing");
-      if(tBody) tBody.textContent = txt;
+      if(tBody) renderAssistantContent(tBody, txt);
       attachAiSpeaker(tb, function(){ return txt; });
     }
     crackChat.push({ role: "model", text: txt });
