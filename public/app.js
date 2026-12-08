@@ -142,9 +142,17 @@ function uid(){ return "c" + Date.now() + "_" + Math.floor(Math.random()*9999); 
 function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 
 function saveState(){
-  safeSet(LS_CHATS, JSON.stringify(chats));
-  safeSet(LS_TOOLS, JSON.stringify(toolChat));
-  safeSet(LS_CRACKS, JSON.stringify(crackChat));
+  try{
+    safeSet(LS_CHATS, JSON.stringify(chats));
+  }catch(e){
+    console.warn("LS chats save fail", e);
+  }
+  try{
+    safeSet(LS_TOOLS, JSON.stringify(toolChat));
+    safeSet(LS_CRACKS, JSON.stringify(crackChat));
+  }catch(e){
+    console.warn("LS aux save fail", e);
+  }
 }
 function loadState(){
   try{ chats = JSON.parse(safeGet(LS_CHATS)) || []; }catch(e){ chats = []; }
@@ -257,12 +265,15 @@ async function callNonStreamBackend(activeModel, systemPrompt, contents, signal)
 
 async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
   let lastErr = "Server se jawab nahi mil paya, thodi der baad try karein.";
+  const hasInlineImage = Array.isArray(contents) && contents.some(function(item){
+    return item && Array.isArray(item.parts) && item.parts.some(function(p){ return p && p.inlineData; });
+  });
 
   for(let m = 0; m < MODELS.length; m++){
     const activeModel = MODELS[m];
     const requestPayload = {
       model: activeModel,
-      stream: true,
+      stream: !hasInlineImage,
       systemPrompt: systemPrompt,
       system_instruction: { parts: [{ text: systemPrompt }] },
       contents: contents,
@@ -275,6 +286,23 @@ async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
 
     for(let attempt = 1; attempt <= 2; attempt++){
       if(signal && signal.aborted) throw new Error("Stopped");
+
+      if(hasInlineImage){
+        try{
+          const directTxt = await callNonStreamBackend(activeModel, systemPrompt, contents, signal);
+          if(typeof onChunk === "function") onChunk(directTxt, directTxt);
+          return directTxt;
+        }catch(imgErr){
+          if(imgErr && imgErr.message === "Stopped") throw new Error("Stopped");
+          lastErr = "API Error: " + (imgErr && imgErr.message ? imgErr.message : imgErr);
+          if(/high demand|overloaded|unavailable|429|503/i.test(lastErr)){
+            await sleep(400 * attempt);
+            continue;
+          }
+          break;
+        }
+      }
+
       let r;
       try{
         r = await fetch("/api/chat?stream=1", {
@@ -436,6 +464,59 @@ function parseEditPreset(promptText){
   }
 
   return cfg;
+}
+
+function normalizeUploadImageForGemini(file){
+  return new Promise(function(resolve, reject){
+    const reader = new FileReader();
+    reader.onload = function(){
+      const rawUrl = String(reader.result || "");
+      const commaIdx = rawUrl.indexOf(",");
+      const rawB64 = commaIdx > -1 ? rawUrl.substring(commaIdx + 1) : "";
+      const origMime = file.type || "image/jpeg";
+
+      const img = new Image();
+      img.onload = function(){
+        try{
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          if(!w || !h){
+            resolve({ mimeType: origMime, data: rawB64 });
+            return;
+          }
+          const maxSide = 1280;
+          let outW = w;
+          let outH = h;
+          if(outW > maxSide || outH > maxSide){
+            const ratio = Math.min(maxSide / outW, maxSide / outH);
+            outW = Math.max(1, Math.round(outW * ratio));
+            outH = Math.max(1, Math.round(outH * ratio));
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = outW;
+          canvas.height = outH;
+          const ctx = canvas.getContext("2d");
+          if(!ctx){
+            resolve({ mimeType: origMime, data: rawB64 });
+            return;
+          }
+          ctx.drawImage(img, 0, 0, outW, outH);
+          const jpgUrl = canvas.toDataURL("image/jpeg", 0.85);
+          const jpgB64 = jpgUrl.split(",")[1] || rawB64;
+          resolve({ mimeType: "image/jpeg", data: jpgB64 });
+        }catch(e){
+          resolve({ mimeType: origMime, data: rawB64 });
+        }
+      };
+      img.onerror = function(){
+        if(rawB64) resolve({ mimeType: origMime, data: rawB64 });
+        else reject(new Error("Image load failed"));
+      };
+      img.src = rawUrl;
+    };
+    reader.onerror = function(){ reject(new Error("FileReader failed")); };
+    reader.readAsDataURL(file);
+  });
 }
 
 function editImageWithCanvas(inlineData, promptText){
@@ -1583,7 +1664,9 @@ function renderFormattedText(target, rawText){
 function renderMediaPart(part, bubble){
   const target = getBubbleBody(bubble);
   if(!target) return;
-  const mime = part.inlineData.mimeType || "image/png";
+  const mime = (part && part.inlineData && part.inlineData.mimeType) || "image/jpeg";
+  const b64 = part && part.inlineData && part.inlineData.data ? part.inlineData.data : "";
+  if(!b64) return;
   let media = null;
   if(mime.indexOf("image") === 0) media = document.createElement("img");
   else if(mime.indexOf("video") === 0){ media = document.createElement("video"); media.controls = true; }
@@ -1593,10 +1676,13 @@ function renderMediaPart(part, bubble){
     target.appendChild(s);
     return;
   }
-  media.src = "data:" + mime + ";base64," + part.inlineData.data;
+  media.src = "data:" + mime + ";base64," + b64;
+  media.alt = "Uploaded media";
   media.style.maxWidth = "230px";
+  media.style.width = "100%";
   media.style.borderRadius = "10px";
-  media.style.marginTop = "4px";
+  media.style.display = "block";
+  media.style.marginTop = "6px";
   target.appendChild(media);
 }
 
@@ -1800,11 +1886,21 @@ async function handlePick(fileList){
     return;
   }
   const f = fileList[0];
+  const looksImage = /^image\//i.test(f.type || "") || /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(f.name || "");
   try{
-    if(f.size <= MAX_INLINE){
+    if(looksImage){
+      const norm = await normalizeUploadImageForGemini(f);
+      if(!norm || !norm.data){
+        throw new Error("Photo data empty hai");
+      }
+      setPendingAttachment({
+        inlineData: { mimeType: norm.mimeType || "image/jpeg", data: norm.data },
+        name: f.name || "photo.jpg"
+      });
+    } else if(f.size <= MAX_INLINE){
       const b64 = await readFileBase64(f);
       setPendingAttachment({
-        inlineData: { mimeType: f.type || "image/jpeg", data: b64 },
+        inlineData: { mimeType: f.type || "application/octet-stream", data: b64 },
         name: f.name
       });
     } else {
@@ -1817,7 +1913,7 @@ async function handlePick(fileList){
     }
   }catch(e){
     clearPendingAttachment();
-    alert("File read fail: " + (e && e.message ? e.message : e));
+    alert("Photo/File read fail: " + (e && e.message ? e.message : e));
   }
 }
 
@@ -1935,7 +2031,7 @@ async function sendMain(){
 
   try{
     const contents = [];
-    c.messages.slice(-12).forEach(function(m){
+    c.messages.slice(-8).forEach(function(m){
       if(m && m.parts) contents.push({ role: (m.role === "model" ? "model" : "user"), parts: m.parts });
     });
     if(contents.length === 0) contents.push({ role: "user", parts: [{ text: "Hello" }] });
@@ -2774,4 +2870,4 @@ if(document.readyState === "loading"){
   initApp();
 }
 
-console.log("[RAM-AI] Loaded ✔ (Built-in Photo Editor + Download + Universal Fix + Fast Stream)");
+console.log("[RAM-AI] Loaded ✔ (Photo Normalizer + Image Bubble Render + Built-in Editor + Download)");
