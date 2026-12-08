@@ -49,6 +49,7 @@ let apiKey = "";
 let chats = [];
 let currentId = null;
 let pendingAttach = null;
+let activeTaskMode = "error";
 let toolChat = [];
 let toolContext = "";
 let crackChat = [];
@@ -2013,7 +2014,15 @@ async function sendMain(){
   currentId = c.id;
 
   const isImageAttach = !!(att && att.inlineData && String(att.inlineData.mimeType || "").indexOf("image/") === 0);
-  const wantPhotoEdit = !!(isImageAttach && isPhotoEditingRequest(raw));
+  const wantPhotoEdit = !!(isImageAttach && (activeTaskMode === "photo" || isPhotoEditingRequest(raw)));
+  if(activeTaskMode === "photo" && !isImageAttach){
+    alert("Pehle Edit Photo se photo upload karo, phir batao kaisi editing chahiye.");
+    return;
+  }
+  if(activeTaskMode === "photo" && !raw){
+    alert("Photo ke saath editing instruction bhi likho, jaise: background ko beach bana do.");
+    return;
+  }
 
   const promptForModel = isImageAttach
     ? (wantPhotoEdit
@@ -2734,6 +2743,7 @@ function collectDom(){
   const ids = [
     "menuBtn","closeSide","sidebar","sideOverlay","newChatBtn","historyList","clearAllBtn",
     "welcome","messages","userInput","sendBtn","plusBtn","plusMenu","attachPreview",
+    "photoModeBtn","errorModeBtn","modeHint",
     "filePhoto","fileAny","fileVideo","assistantToggle",
     "toolBtn","toolModal","toolClose","toolFile","fileReport","toolMessages","toolInput","toolSend",
     "crackOpenBtn","crackModal","crackClose","crackFile","crackSelect","crackReport","crackStatus",
@@ -2752,7 +2762,36 @@ function autoGrowTextarea(ta){
   });
 }
 
+function setTaskMode(mode){
+  activeTaskMode = mode === "photo" ? "photo" : "error";
+  if(ui.photoModeBtn){
+    ui.photoModeBtn.classList.toggle("active", activeTaskMode === "photo");
+    ui.photoModeBtn.setAttribute("aria-pressed", activeTaskMode === "photo" ? "true" : "false");
+  }
+  if(ui.errorModeBtn){
+    ui.errorModeBtn.classList.toggle("active", activeTaskMode === "error");
+    ui.errorModeBtn.setAttribute("aria-pressed", activeTaskMode === "error" ? "true" : "false");
+  }
+  if(ui.modeHint){
+    ui.modeHint.textContent = activeTaskMode === "photo"
+      ? "📸 Edit Photo mode: photo upload karo aur likho kaisi editing chahiye."
+      : "🛠️ Fix Error mode: screenshot, photo ya code bhejo aur problem batao.";
+  }
+  if(ui.userInput){
+    ui.userInput.placeholder = activeTaskMode === "photo"
+      ? "Editing likho: background change, cinematic look..."
+      : "Error ya problem batao...";
+  }
+}
+
 function bindEvents(){
+
+  /* --- Task mode selector --- */
+  if(ui.photoModeBtn) ui.photoModeBtn.addEventListener("click", function(){
+    setTaskMode("photo");
+    if(ui.filePhoto){ ui.filePhoto.value = ""; ui.filePhoto.click(); }
+  });
+  if(ui.errorModeBtn) ui.errorModeBtn.addEventListener("click", function(){ setTaskMode("error"); });
 
   /* --- Sidebar --- */
   if(ui.menuBtn) ui.menuBtn.addEventListener("click", function(){
@@ -2763,6 +2802,8 @@ function bindEvents(){
   if(ui.sideOverlay) ui.sideOverlay.addEventListener("click", closeSidebar);
   if(ui.newChatBtn) ui.newChatBtn.addEventListener("click", function(){ ensureNewChat(); closeSidebar(); });
   if(ui.clearAllBtn) ui.clearAllBtn.addEventListener("click", deleteAllHistory);
+
+  setTaskMode("error");
 
   /* --- Welcome suggestion chips --- */
   document.querySelectorAll(".suggest-chip").forEach(function(chip){
