@@ -34,8 +34,8 @@ const PERSONA =
 "3. CLEAN SEPARATION: Agar user bole 'code aur button alag rakho' ya 'switch/case ke hisab se button banao', to:\n" +
 "   - Pehle clean state variable + UI button/toggle code do (jisse flag ON/OFF ho),\n" +
 "   - Aur doosre block me exact case/handler logic do jo us flag ko read kare.\n" +
-"4. UNIVERSAL PHOTO ERROR & EDITING FIXER: Jab bhi user koi photo ya error screenshot bheje (chahe compilation error, NDK/C++/Java/JS/PHP error, UI layout issue, ya photo editing/enhancement/retouching se juda sawal ho), " +
-"to photo ko dekh kar turant samjho ki kya problem ya requirement hai, aur bina user ke pooche poora step-by-step fix, clean code, ya editing workflow do.\n" +
+"4. PHOTO PROBLEM & ERROR DIAGNOSIS FIRST: Jab user koi photo/screenshot bheje aur problem ya error pooche (jaise 'yah problem kya hai', 'kya error hai', 'iska fix batao'), " +
+"to photo ko dhyan se dekh kar samjho ki usmein kya error/problem hai aur seedha uska solution/fix do. Jab tak user khud photo edit karne ko na bole, tab tak photo edit mat karo.\n" +
 "5. FORMATTING: Har code snippet ko proper fenced code block (```cpp, ```java, ```lua, ```js, etc.) me likho, aur explanation chhota aur seedha rakho.\n" +
 "6. SPEED & CLARITY: Bina faltu lambi bhumika ke seedha exact solution aur clean code do.";
 
@@ -412,10 +412,16 @@ async function geminiCall(systemPrompt, contents){
   return await geminiStreamCall(systemPrompt, contents, null, null);
 }
 
-/* ================= BUILT-IN PHOTO EDITOR + DOWNLOADER ================= */
+/* ================= BUILT-IN PHOTO EDITOR + DOWNLOADER (EXPLICIT EDIT ONLY) ================= */
 function isPhotoEditingRequest(promptText){
-  const p = String(promptText || "").toLowerCase();
-  return /edit|enhance|pro|hd|bright|dark|contrast|saturat|bw|black.*white|gray|sepia|warm|cool|crop|square|flip|mirror|rotate|blur|text|watermark|filter|sundar|achha|behtar|banao/.test(p);
+  const p = String(promptText || "").trim().toLowerCase();
+  if(!p) return false;
+  if(/problem|error|bug|issue|fix|kya hai|kyun|why|samjhao|batao|code|crash|fail/.test(p)){
+    if(!/\b(edit|enhance|filter|crop|flip|mirror|rotate|blur|text|watermark|bright|contrast|saturat|sepia|grayscale)\b/.test(p)){
+      return false;
+    }
+  }
+  return /\b(edit|enhance|filter|crop|square|flip|mirror|rotate|blur|text|watermark|bright|contrast|saturat|sepia|grayscale|retouch)\b|photo\s*(ko\s*)?(edit|banao|sundar|achha|behtar)|image\s*(ko\s*)?(edit|banao|sundar|achha|behtar)|likho\s*[:=-]/.test(p);
 }
 
 function parseEditPreset(promptText){
@@ -1917,7 +1923,7 @@ async function handlePick(fileList){
   }
 }
 
-/* ================= SEND MAIN (AUTO PHOTO EDIT + DOWNLOAD + ERROR FIX) ================= */
+/* ================= SEND MAIN (PROBLEM/ERROR FIX FIRST; EDIT ONLY WHEN ASKED) ================= */
 async function sendMain(){
   if(isMainGenerating){
     if(activeAbortCtrl){
@@ -1945,10 +1951,10 @@ async function sendMain(){
 
   const promptForModel = isImageAttach
     ? (wantPhotoEdit
-        ? (raw || "Is photo ko edit karke aur behtar banao") + "\n\n(Maine photo edit karke preview aur download button de diya hai — aap jo kiya gaya edit hai uska short summary aur tips do.)"
+        ? (raw || "Is photo ko edit karke aur behtar banao") + "\n\n(Edited photo aur download button attach kiya gaya hai — jo edit kiya gaya hai uski short summary aur tips do.)"
         : (raw
-            ? raw + "\n\n(Photo ko dekh kar problem/error samjhao aur full step-by-step fix ya editing solution do.)"
-            : "Is photo ko dekh kar samjho ki ismein kya error/problem hai ya kya photo editing/enhancement chahiye, aur uska full step-by-step fix/solution do."))
+            ? raw + "\n\n(Is photo/screenshot ko dekh kar problem/error samjhao aur seedha step-by-step fix/solution do.)"
+            : "Is photo/screenshot ko dekh kar samjho ki ismein kya error/problem hai aur uska seedha step-by-step fix/solution do."))
     : (raw || "Please inspect the attached file and give full solution.");
 
   const parts = [];
@@ -1990,7 +1996,7 @@ async function sendMain(){
   const tBody = getBubbleBody(tb);
   if(tb && tBody){
     tb.classList.add("rgb-streaming-bubble");
-    tBody.appendChild(createRgbThinkingNode(wantPhotoEdit ? "Editing photo..." : (isImageAttach ? "Fixing from photo..." : "Thinking...")));
+    tBody.appendChild(createRgbThinkingNode(wantPhotoEdit ? "Editing photo..." : (isImageAttach ? "Checking photo problem..." : "Thinking...")));
   }
 
   const abortCtrl = new AbortController();
@@ -2870,4 +2876,4 @@ if(document.readyState === "loading"){
   initApp();
 }
 
-console.log("[RAM-AI] Loaded ✔ (Photo Normalizer + Image Bubble Render + Built-in Editor + Download)");
+console.log("[RAM-AI] Loaded ✔ (Strict Photo Edit Trigger + Problem Fix First + Download Card)");
