@@ -1,23 +1,23 @@
-# ⚡ RAM-AI — Personal AI Assistant + LIB Crack AI
+RAM-AI UPDATED PROJECT
 
-## 💻 Chalane ka tarika
-1. `npm install`
-2. `npm start` → http://localhost:3000 kholo
-3. Pehli baar API Key popup aayega → Google Gemini key daalo
-   Free key: https://aistudio.google.com/app/apikey
+Files included:
+- index.html
+- styles.css
+- app.js
 
-## 🌐 GitHub Pages par FREE Live
-1. Ye pura repo GitHub par push karo
-2. Repo → Settings → Pages → Branch: main → Save
-3. `username.github.io/repo-name` par site live!
-(API key browser me hi save hoti hai, app direct Gemini se baat karta hai)
+Deployment:
+Upload all three files into the same project/root folder on your static hosting provider. Keep the filenames unchanged. The existing Gemini API key setup remains in Settings.
 
-## ✨ Features
-- ChatGPT jaisa dark UI
-- ☰ Sidebar → history save/resume, new chat
-- 1 minute inactive → chat auto history me archive
-- 🎙️ Right side voice toggle → AI bolke intro deta hai
-- 🛠️ Tool icon → Crack Tool Box (APK/LIB analyze + crack-AI chat)
-- 🔧 LIB Crack AI → APK/.so/.dex upload → andar ka code/strings nikaalo → AI se
-  Frida/smali/native code banwao
-- ➕ menu → Photo / File / Video attach
+Added:
+- Header settings button and language/voice preferences
+- AI reply language selection, including a custom language name
+- Speech language selection and browser-provided voice list with male/female preference filtering
+- Cloud-inspired animated live voice orb
+- Photo/video attachment support in Live Chat (up to 5 MB per file in this implementation)
+
+Compatibility notes:
+- AI text language is controlled by the selected language and Gemini model capability.
+- Speech voices and gender labels depend on the voices installed/provided by the user's browser/device. Some browsers do not expose reliable voice gender metadata, so Male/Female filtering is best-effort.
+- Speech recognition availability and supported languages depend on browser/device permissions and installed services.
+- Live photo/video is sent as inline media to Gemini; model/API MIME support and size limits still apply.
+- The settings language changes AI response language; it does not translate every static button/label in the app UI.
