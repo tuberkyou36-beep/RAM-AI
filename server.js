@@ -6,6 +6,9 @@ const path = require("path");
 const app = express();
 const PORT = process.env.PORT || 3000;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "";
+const CLOUDFLARE_ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "";
+const CLOUDFLARE_API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN || "";
+const CLOUDFLARE_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-9b";
 
 app.use(express.json({ limit: "25mb" }));
 app.use(express.urlencoded({ limit: "25mb", extended: true }));
@@ -38,7 +41,94 @@ function sanitizeContents(contents) {
 }
 
 app.get("/health", (req, res) => {
-  res.json({ ok: true, hasKey: Boolean(GEMINI_API_KEY) });
+  res.json({
+    ok: true,
+    hasGeminiKey: Boolean(GEMINI_API_KEY),
+    hasCloudflareCredentials: Boolean(CLOUDFLARE_ACCOUNT_ID && CLOUDFLARE_API_TOKEN)
+  });
+});
+
+// Generative image editing via Cloudflare Workers AI (FLUX.2 Klein 9B).
+// Credentials remain server-side and are never sent to the browser.
+app.post("/api/photo-edit", async (req, res) => {
+  try {
+    if (!CLOUDFLARE_ACCOUNT_ID || !CLOUDFLARE_API_TOKEN) {
+      return res.status(503).json({
+        error: "Cloudflare is not configured. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in Render Environment."
+      });
+    }
+
+    const body = req.body || {};
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+    const image = body.image || {};
+    const imageData = typeof image.data === "string" ? image.data.replace(/^data:[^,]+,/, "").trim() : "";
+    const mimeType = typeof image.mimeType === "string" ? image.mimeType : "image/jpeg";
+
+    if (!prompt) return res.status(400).json({ error: "Please describe how you want the photo edited." });
+    if (prompt.length > 4000) return res.status(400).json({ error: "Editing instruction is too long (maximum 4000 characters)." });
+    if (!imageData) return res.status(400).json({ error: "Photo data is missing. Please attach the photo again." });
+    if (!/^image\/(jpeg|png|webp)$/.test(mimeType)) {
+      return res.status(415).json({ error: "Please use a JPG, PNG, or WebP photo." });
+    }
+
+    const inputBuffer = Buffer.from(imageData, "base64");
+    if (!inputBuffer.length || inputBuffer.length > 12 * 1024 * 1024) {
+      return res.status(413).json({ error: "Photo is empty or too large. Please upload a smaller image (maximum 12 MB)." });
+    }
+
+    const width = Math.max(256, Math.min(1920, Number.parseInt(body.width, 10) || 1024));
+    const height = Math.max(256, Math.min(1920, Number.parseInt(body.height, 10) || 768));
+    const form = new FormData();
+    form.append("prompt", prompt);
+    form.append("input_image_0", new Blob([inputBuffer], { type: mimeType }), "ram-ai-input." + (mimeType === "image/png" ? "png" : mimeType === "image/webp" ? "webp" : "jpg"));
+    form.append("width", String(width));
+    form.append("height", String(height));
+
+    const endpoint = "https://api.cloudflare.com/client/v4/accounts/" +
+      encodeURIComponent(CLOUDFLARE_ACCOUNT_ID) + "/ai/run/" + CLOUDFLARE_IMAGE_MODEL;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 120000);
+    let apiRes;
+    try {
+      apiRes = await fetch(endpoint, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + CLOUDFLARE_API_TOKEN },
+        body: form,
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    const rawText = await apiRes.text();
+    let data = null;
+    try { data = rawText ? JSON.parse(rawText) : null; } catch (_) {}
+    if (!apiRes.ok || (data && data.success === false)) {
+      const errors = data && Array.isArray(data.errors) ? data.errors.map(e => e.message).filter(Boolean).join("; ") : "";
+      const detail = errors || (data && data.error && data.error.message) || rawText || ("Cloudflare HTTP " + apiRes.status);
+      return res.status(apiRes.status || 502).json({ error: detail });
+    }
+
+    const result = data && data.result ? data.result : data;
+    const imageBase64 = result && (result.image || result.output || result.data);
+    if (typeof imageBase64 !== "string" || !imageBase64.trim()) {
+      return res.status(502).json({ error: "Cloudflare returned no image. Please try a clearer instruction or a smaller photo." });
+    }
+
+    const cleanBase64 = imageBase64.replace(/^data:image\/[^;]+;base64,/, "");
+    return res.json({
+      ok: true,
+      model: CLOUDFLARE_IMAGE_MODEL,
+      mimeType: "image/png",
+      imageBase64: cleanBase64,
+      dataUrl: "data:image/png;base64," + cleanBase64
+    });
+  } catch (err) {
+    const timedOut = err && err.name === "AbortError";
+    return res.status(timedOut ? 504 : 500).json({
+      error: timedOut ? "Photo editing timed out. Please try again with a smaller photo." : ((err && err.message) || "Cloudflare photo editing failed.")
+    });
+  }
 });
 
 app.post("/api/chat", async (req, res) => {
