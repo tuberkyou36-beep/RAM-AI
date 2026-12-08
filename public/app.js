@@ -197,19 +197,77 @@ function setMainGeneratingState(active){
   }
 }
 
-/* ================= FAST STREAMING GEMINI CORE CALL ================= */
+/* ================= FAST STREAMING + NON-STREAM FALLBACK GEMINI CALL ================= */
+function extractBackendError(errData, status){
+  if(!errData) return "HTTP " + status;
+  if(typeof errData === "string") return errData;
+  if(errData.error){
+    if(typeof errData.error === "string") return errData.error;
+    if(errData.error.message) return errData.error.message;
+  }
+  if(errData.message) return errData.message;
+  return "HTTP " + status;
+}
+
+function extractTextFromJsonPayload(data){
+  if(!data) return "";
+  if(typeof data.reply === "string" && data.reply.trim()) return data.reply.trim();
+  if(typeof data.text === "string" && data.text.trim()) return data.text.trim();
+  const cand = data.candidates && data.candidates[0];
+  const parts = cand && cand.content && cand.content.parts;
+  if(parts && parts.length){
+    return parts.map(function(p){ return p.text || ""; }).join("\n").trim();
+  }
+  return "";
+}
+
+async function callNonStreamBackend(activeModel, systemPrompt, contents, signal){
+  const r = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: activeModel,
+      systemPrompt: systemPrompt,
+      system_instruction: { parts: [{ text: systemPrompt }] },
+      contents: contents,
+      generationConfig: {
+        temperature: 0.25,
+        topP: 0.9,
+        maxOutputTokens: 4096
+      }
+    }),
+    signal: signal
+  });
+
+  const rawText = await r.text().catch(function(){ return ""; });
+  let parsed = null;
+  try{ parsed = rawText ? JSON.parse(rawText) : null; }catch(e){}
+
+  if(!r.ok){
+    throw new Error(extractBackendError(parsed || rawText, r.status));
+  }
+  const txt = extractTextFromJsonPayload(parsed);
+  if(!txt){
+    throw new Error(extractBackendError(parsed || rawText, r.status) || "Empty AI response");
+  }
+  return txt;
+}
+
 async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
   let lastErr = "Server se jawab nahi mil paya, thodi der baad try karein.";
 
   for(let m = 0; m < MODELS.length; m++){
     const activeModel = MODELS[m];
     const requestPayload = {
+      model: activeModel,
+      stream: true,
+      systemPrompt: systemPrompt,
       system_instruction: { parts: [{ text: systemPrompt }] },
       contents: contents,
       generationConfig: {
-        temperature: 0.15,
+        temperature: 0.25,
         topP: 0.9,
-        maxOutputTokens: 8192
+        maxOutputTokens: 4096
       }
     };
 
@@ -220,7 +278,7 @@ async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
         r = await fetch("/api/chat?stream=1", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(Object.assign({ model: activeModel, stream: true }, requestPayload)),
+          body: JSON.stringify(requestPayload),
           signal: signal
         });
       }catch(netErr){
@@ -231,11 +289,23 @@ async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
       }
 
       if(!r.ok){
-        const errData = await r.json().catch(function(){ return null; });
-        const em = (errData && errData.error && errData.error.message)
-          ? errData.error.message
-          : (errData && typeof errData.error === "string" ? errData.error : "HTTP " + r.status);
+        const rawErr = await r.text().catch(function(){ return ""; });
+        let errData = null;
+        try{ errData = rawErr ? JSON.parse(rawErr) : null; }catch(e){}
+        const em = extractBackendError(errData || rawErr, r.status);
         lastErr = "API Error: " + em;
+
+        /* Fallback to non-streaming /api/chat if streaming fails with generic Gemini error */
+        if(!signal || !signal.aborted){
+          try{
+            const fallbackTxt = await callNonStreamBackend(activeModel, systemPrompt, contents, signal);
+            if(typeof onChunk === "function") onChunk(fallbackTxt, fallbackTxt);
+            return fallbackTxt;
+          }catch(fbErr){
+            if(fbErr && fbErr.message === "Stopped") throw new Error("Stopped");
+            if(fbErr && fbErr.message) lastErr = "API Error: " + fbErr.message;
+          }
+        }
 
         if(r.status === 503 || r.status === 429 || /high demand|overloaded|unavailable/i.test(em)){
           await sleep(400 * attempt);
@@ -244,16 +314,14 @@ async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
         if(r.status === 404 || /not found|no longer available/i.test(em)){
           break;
         }
-        throw new Error(lastErr);
+        break;
       }
 
       const contentType = (r.headers.get("content-type") || "").toLowerCase();
       if(!r.body || contentType.indexOf("application/json") > -1){
         const data = await r.json().catch(function(){ return null; });
-        const cand = data && data.candidates && data.candidates[0];
-        const parts = cand && cand.content && cand.content.parts;
-        if(parts && parts.length){
-          const full = parts.map(function(p){ return p.text || ""; }).join("\n").trim();
+        const full = extractTextFromJsonPayload(data);
+        if(full){
           if(typeof onChunk === "function") onChunk(full, full);
           return full;
         }
@@ -280,20 +348,29 @@ async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
           if(!jsonStr || jsonStr === "[DONE]") continue;
           try{
             const chunkObj = JSON.parse(jsonStr);
-            const parts = chunkObj && chunkObj.candidates && chunkObj.candidates[0] &&
-                          chunkObj.candidates[0].content && chunkObj.candidates[0].content.parts;
-            if(parts && parts.length){
-              const delta = parts.map(function(p){ return p.text || ""; }).join("");
-              if(delta){
+            const delta = extractTextFromJsonPayload(chunkObj);
+            if(delta){
+              if(chunkObj.candidates){
                 fullText += delta;
-                if(typeof onChunk === "function") onChunk(delta, fullText);
+              } else {
+                fullText = delta;
               }
+              if(typeof onChunk === "function") onChunk(delta, fullText);
             }
           }catch(parseErr){}
         }
       }
 
       if(fullText.trim()) return fullText.trim();
+
+      try{
+        const fallbackTxt = await callNonStreamBackend(activeModel, systemPrompt, contents, signal);
+        if(typeof onChunk === "function") onChunk(fallbackTxt, fallbackTxt);
+        return fallbackTxt;
+      }catch(fbErr2){
+        if(fbErr2 && fbErr2.message === "Stopped") throw new Error("Stopped");
+      }
+
       lastErr = "Empty AI stream";
       break;
     }
