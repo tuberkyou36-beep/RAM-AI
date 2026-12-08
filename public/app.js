@@ -429,7 +429,7 @@ function isPhotoEditingRequest(promptText){
       return false;
     }
   }
-  return /\b(edit|enhance|filter|crop|square|flip|mirror|rotate|blur|text|watermark|bright|contrast|saturat|sepia|grayscale|retouch)\b|photo\s*(ko\s*)?(edit|banao|sundar|achha|behtar)|image\s*(ko\s*)?(edit|banao|sundar|achha|behtar)|likho\s*[:=-]/.test(p);
+  return /\b(edit|editing|enhance|filter|crop|square|flip|mirror|rotate|blur|text|watermark|bright|contrast|saturat|sepia|grayscale|retouch|background|remove|replace|change|swap|studio|cinematic|professional|portrait|beautify|beauty|skin|hair|dress|outfit|color|colour|lighting|light|shadow|object|erase|add|makeover)\b|photo\s*(ko\s*)?(edit|banao|sundar|achha|behtar|badlo)|image\s*(ko\s*)?(edit|banao|sundar|achha|behtar|badlo)|\b(photo|image)\s*(ka|ki)\s*(background|rang|look)|likho\s*[:=-]/.test(p);
 }
 
 function parseEditPreset(promptText){
@@ -611,6 +611,64 @@ function editImageWithCanvas(inlineData, promptText){
     img.onerror = function(){ reject(new Error("Image load failed")); };
     img.src = "data:" + (inlineData.mimeType || "image/jpeg") + ";base64," + inlineData.data;
   });
+}
+
+async function editImageWithCloudflare(inlineData, promptText, signal){
+  if(!inlineData || !inlineData.data) throw new Error("Photo data missing. Please attach the photo again.");
+
+  // Cloudflare FLUX.2 Klein reference inputs are prepared as a compact JPEG.
+  const source = new Image();
+  const sourceUrl = "data:" + (inlineData.mimeType || "image/jpeg") + ";base64," + inlineData.data;
+  await new Promise(function(resolve, reject){
+    source.onload = resolve;
+    source.onerror = function(){ reject(new Error("Photo could not be opened. Please upload it again.")); };
+    source.src = sourceUrl;
+  });
+
+  const originalW = source.naturalWidth || source.width || 1024;
+  const originalH = source.naturalHeight || source.height || 768;
+  const maxInputSide = 512;
+  const inputScale = Math.min(1, maxInputSide / Math.max(originalW, originalH));
+  const inputW = Math.max(1, Math.round(originalW * inputScale));
+  const inputH = Math.max(1, Math.round(originalH * inputScale));
+  const canvas = document.createElement("canvas");
+  canvas.width = inputW;
+  canvas.height = inputH;
+  const ctx = canvas.getContext("2d");
+  if(!ctx) throw new Error("Photo processing is unavailable in this browser.");
+  ctx.drawImage(source, 0, 0, inputW, inputH);
+  const inputDataUrl = canvas.toDataURL("image/jpeg", 0.9);
+  const inputBase64 = inputDataUrl.split(",")[1] || "";
+
+  const outputScale = Math.min(1, 1024 / Math.max(originalW, originalH));
+  const outputW = Math.max(256, Math.round(originalW * outputScale));
+  const outputH = Math.max(256, Math.round(originalH * outputScale));
+  const response = await fetch("/api/photo-edit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      prompt: String(promptText || "").trim(),
+      image: { mimeType: "image/jpeg", data: inputBase64 },
+      width: outputW,
+      height: outputH
+    }),
+    signal: signal
+  });
+  const raw = await response.text().catch(function(){ return ""; });
+  let payload = null;
+  try{ payload = raw ? JSON.parse(raw) : null; }catch(e){}
+  if(!response.ok){
+    const message = payload && payload.error ? payload.error : (raw || ("Photo edit failed (HTTP " + response.status + ")"));
+    throw new Error(message);
+  }
+  if(!payload || !payload.dataUrl || !payload.imageBase64){
+    throw new Error("Cloudflare did not return an edited image. Please try again.");
+  }
+  return {
+    inlineData: { mimeType: payload.mimeType || "image/png", data: payload.imageBase64 },
+    dataUrl: payload.dataUrl,
+    label: "FLUX.2 Klein 9B AI Edit"
+  };
 }
 
 function appendEditedImageCard(container, editedObj, fileName){
@@ -2009,11 +2067,12 @@ async function sendMain(){
   setMainGeneratingState(true);
 
   let editedResult = null;
+  let photoEditError = null;
   if(wantPhotoEdit){
     try{
-      editedResult = await editImageWithCanvas(att.inlineData, raw);
+      editedResult = await editImageWithCloudflare(att.inlineData, raw, abortCtrl.signal);
     }catch(editErr){
-      editedResult = null;
+      photoEditError = editErr;
     }
   }
 
@@ -2041,6 +2100,7 @@ async function sendMain(){
   }
 
   try{
+    if(photoEditError) throw photoEditError;
     const contents = [];
     c.messages.slice(-6).forEach(function(m){
       if(m && m.parts) contents.push({ role: (m.role === "model" ? "model" : "user"), parts: m.parts });
