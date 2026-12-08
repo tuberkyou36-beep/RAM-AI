@@ -9,8 +9,9 @@ function gbi(id){ return document.getElementById(id) || null; }
 
 /* ================= CONFIG ================= */
 const MODELS = [
-  "gemini-3.8-flash",
-  "gemini-3.5-flash-lite"
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash"
 ];
 const LS_KEY = "ramai_gemini_key";
 const LS_CHATS = "ramai_chats";
@@ -179,7 +180,7 @@ function setMainGeneratingState(active){
 
 /* ================= FAST STREAMING GEMINI CORE CALL ================= */
 async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
-  let lastErr = "Pehle Settings me Google API Key daalo!";
+  let lastErr = "Server se jawab nahi mil paya, thodi der baad try karein.";
 
   for(let m = 0; m < MODELS.length; m++){
     const activeModel = MODELS[m];
@@ -197,27 +198,12 @@ async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
       if(signal && signal.aborted) throw new Error("Stopped");
       let r;
       try{
-        if(apiKey){
-          r = await fetch(
-            "https://generativelanguage.googleapis.com/v1beta/models/" +
-              encodeURIComponent(activeModel) +
-              ":streamGenerateContent?alt=sse&key=" +
-              encodeURIComponent(apiKey),
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(requestPayload),
-              signal: signal
-            }
-          );
-        } else {
-          r = await fetch("/api/chat?stream=1", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(Object.assign({ model: activeModel, stream: true }, requestPayload)),
-            signal: signal
-          });
-        }
+        r = await fetch("/api/chat?stream=1", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(Object.assign({ model: activeModel, stream: true }, requestPayload)),
+          signal: signal
+        });
       }catch(netErr){
         if(netErr && netErr.name === "AbortError") throw new Error("Stopped");
         lastErr = "Network fail: " + (netErr && netErr.message ? netErr.message : netErr);
@@ -1154,7 +1140,6 @@ function hideGiantMicAndMountComposerLiveBtn(){
       const lastReply = getLastAiText();
       const inputHasText = !!(ui.userInput && ui.userInput.value.trim());
 
-      /* Agar koi reply maujood hai aur user type nahi kar raha, to mic enable karte hi turant bolkar sunaye */
       if(lastReply && !inputHasText){
         if(voiceActive && !voicePaused){
           pauseVoiceAtCurrent();
@@ -1164,7 +1149,6 @@ function hideGiantMicAndMountComposerLiveBtn(){
         return;
       }
 
-      /* Warna mic speech-to-text turant start kare */
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if(!SR){
         openLiveDostModal(true);
@@ -1397,7 +1381,6 @@ function renderMainMessages(){
   if(!ui.messages || !ui.welcome) return;
   const c = currentChat();
 
-  /* purane bubbles hatao (welcome ko bachao) */
   Array.from(ui.messages.children).forEach(function(child){
     if(child.classList && child.classList.contains("msg")) child.remove();
   });
@@ -2136,6 +2119,28 @@ async function sendCrack(){
   saveState();
 }
 
+/* ================= HIDE API KEY UI ELEMENTS CLEANLY ================= */
+function hideApiKeyUi(){
+  const keyInp = gbi("apiKeyInput");
+  const keyBtn = gbi("saveKeyBtn");
+  [keyInp, keyBtn].forEach(function(el){
+    if(!el) return;
+    el.style.display = "none";
+    const parent = el.parentElement;
+    if(parent && parent.classList && parent.classList.contains("settings-section")){
+      parent.style.display = "none";
+    }
+  });
+  if(ui.settingsModal){
+    ui.settingsModal.querySelectorAll("h3, p, a, .settings-divider").forEach(function(node){
+      const t = (node.textContent || "").toLowerCase();
+      if(t.indexOf("api key") > -1 || t.indexOf("localstorage") > -1 || t.indexOf("aistudio") > -1 || node.classList.contains("settings-divider")){
+        node.style.display = "none";
+      }
+    });
+  }
+}
+
 /* ================= INIT & EVENT BINDING ================= */
 function collectDom(){
   const ids = [
@@ -2284,8 +2289,8 @@ function bindEvents(){
 
   /* --- Settings --- */
   if(ui.settingsBtn) ui.settingsBtn.addEventListener("click", function(){
+    hideApiKeyUi();
     if(ui.settingsModal) ui.settingsModal.classList.remove("hidden");
-    if(ui.apiKeyInput && apiKey) ui.apiKeyInput.value = apiKey;
     if(ui.languageSelect) ui.languageSelect.value = ramaiPrefs.language || "auto";
     if(ui.languageCustomInput) ui.languageCustomInput.value = ramaiPrefs.languageCustom || "";
     if(ui.speechLangSelect) ui.speechLangSelect.value = ramaiPrefs.speechLang || "hi-IN";
@@ -2318,22 +2323,15 @@ function bindEvents(){
     populateVoiceOptions();
   });
   if(window.speechSynthesis) window.speechSynthesis.onvoiceschanged = populateVoiceOptions;
-  if(ui.saveKeyBtn) ui.saveKeyBtn.addEventListener("click", function(){
-    const v = ((ui.apiKeyInput && ui.apiKeyInput.value) || "").trim();
-    if(!v){ alert("Key khali hai!"); return; }
-    apiKey = v;
-    safeSet(LS_KEY, v);
-    if(ui.settingsModal) ui.settingsModal.classList.add("hidden");
-    assistantIntro();
-  });
 }
 
 function initApp(){
   collectDom();
   loadState();
   loadPreferences();
-  apiKey = safeGet(LS_KEY);
-  if(!apiKey && ui.settingsModal) ui.settingsModal.classList.remove("hidden");
+  apiKey = "";
+  hideApiKeyUi();
+  if(ui.settingsModal) ui.settingsModal.classList.add("hidden");
   renderHistory();
   renderToolMessages();
   renderCrackMessages();
@@ -2342,11 +2340,10 @@ function initApp(){
   startIdleWatcher();
 }
 
-/* DOM READY ke baad hi sab start — click issue pakka fix */
 if(document.readyState === "loading"){
   document.addEventListener("DOMContentLoaded", initApp);
 } else {
   initApp();
 }
 
-console.log("[RAM-AI] Loaded ✔ (Instant Voice + Screenshot Mic/Pop-up + Fast Stream + RGB Thinking)");
+console.log("[RAM-AI] Loaded ✔ (Server Key Mode + Instant Voice + Fast Stream + RGB Thinking)");
