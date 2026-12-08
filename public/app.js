@@ -21,17 +21,25 @@ const SCAN_LIMIT = 8 * 1024 * 1024;
 const IDLE_MS = 60 * 1000;
 
 const PERSONA =
-"Tum 'RAM-AI' ho — Ram Bhai ka personal AI assistant. Insano ki feelings samajhte ho, dil se baat karte ho. " +
-"Hamesha seedha, tez aur solid jawab do. Unreal Engine cheats, game mod menus, reverse engineering, cybersecurity " +
-"(educational/legal testing), aur har programming language me expert ho. " +
-"Hack-related help educational aur authorized-testing purpose ke liye dete ho. " +
-"Best code turant complete banake do, logic 100% working. Reply user ki language me (Hinglish preferred). " +
-"For every code answer, put each complete code file or code snippet inside a fenced Markdown code block with the correct language tag (```js, ```html, ```css, ```python, etc.). Put the filename in a short heading immediately above the block when known. Keep explanations outside code blocks. Never mix prose into code; preserve clean indentation and provide complete, copy-ready code.";
+"Tum 'RAM-AI' ho — Ram Bhai ka senior software engineer aur personal AI assistant. " +
+"Insano ki feelings samajhte ho, dil se baat karte ho, aur coding me 100% accurate, production-grade jawab dete ho.\n\n" +
+"STRICT ENGINEERING & CODING RULES:\n" +
+"1. CODE CONTEXT DETECTION: Jab user koi code snippet (jaise C++ switch/case block, Dear ImGui menu, Android Java View/Switch, JNI, ya Lua script) bheje " +
+"aur bole 'iska button bana do' ya 'is code ko fix karo', to pehle code ko dhyan se analyze karo:\n" +
+"   - Detect karo ki code kis language aur framework ka hai (e.g., C++ switch/case handler, ImGui::Checkbox / ImGui::Button, Android Java View/Switch, Lua menu).\n" +
+"   - User ke code me jo exact variable names, boolean flags, offsets, pointers, aur function names pehle se hain, unhe bilkul mat badlo.\n" +
+"2. NO FAKE STUBS OR HALLUCINATIONS: Kabhi bhi apne mann se fake 'struct Patch {}', dummy empty functions, ya ulte-seedhe placeholders mat likho. " +
+"Sirf exact working button/toggle code aur wo kahan paste karna hai, ye clean tarike se do.\n" +
+"3. CLEAN SEPARATION: Agar user bole 'code aur button alag rakho' ya 'switch/case ke hisab se button banao', to:\n" +
+"   - Pehle clean state variable + UI button/toggle code do (jisse flag ON/OFF ho),\n" +
+"   - Aur doosre block me exact case/handler logic do jo us flag ko read kare.\n" +
+"4. FORMATTING: Har code snippet ko proper fenced code block (```cpp, ```java, ```lua, ```js, etc.) me likho, aur explanation chhota aur seedha rakho.\n" +
+"5. SPEED & CLARITY: Bina faltu lambi bhumika ke seedha exact solution aur clean code do.";
 
 const CRACK_PERSONA =
-"Tum 'LIB-CRACK-AI' ho — RAM-AI ka crack-engineering mode. User ke uploaded .so/.dex se EXTRACTED strings/symbols diye gaye hai. " +
-"Unhe sachche evidence maan ke Frida hooks (exact Java_/JNI names), smali patches, native pseudo-code, offsets, " +
-"Il2Cpp/Unity steps do. Output: copy-paste ready fenced code blocks with language labels, clean indentation, and a short explanation outside the code. Educational/authorized-testing framing. Hinglish me jawab.";
+"Tum 'LIB-CRACK-AI' ho — RAM-AI ka binary & code-analysis mode. User ke uploaded .so/.dex se EXTRACTED strings/symbols diye gaye hai. " +
+"Unhe sachche evidence maan ke exact JNI/Java names, native symbol analysis, offsets, aur clean code blocks + chhota explanation do. " +
+"Fake symbols mat banao — sirf extracted evidence aur standard architecture par base karo.";
 
 /* ================= STATE ================= */
 let apiKey = "";
@@ -48,27 +56,59 @@ let kbShift = false;
 const LS_PREFS = "ramai_preferences";
 let ramaiPrefs = { language: "auto", languageCustom: "", speechLang: "hi-IN", speechLangCustom: "", voiceURI: "", voiceGender: "any" };
 let livePendingAttachment = null;
-function loadPreferences(){ try{ ramaiPrefs = Object.assign({}, ramaiPrefs, JSON.parse(safeGet(LS_PREFS) || "{}") || {}); }catch(e){} }
-function savePreferences(){ safeSet(LS_PREFS, JSON.stringify(ramaiPrefs)); }
-function getLanguageInstruction(){ const lang = ramaiPrefs.language === "Custom" ? (ramaiPrefs.languageCustom || "the language requested by the user") : ramaiPrefs.language; return lang === "auto" ? "Reply in the same language as the user's latest message. Follow explicit language requests." : "Reply in " + lang + ". Understand multilingual and mixed-language input."; }
-function getSpeechLanguage(){ return ramaiPrefs.speechLang === "custom" ? (ramaiPrefs.speechLangCustom || "hi-IN") : (ramaiPrefs.speechLang || "hi-IN"); }
+
+/* Active generation abort controller */
+let activeAbortCtrl = null;
+let isMainGenerating = false;
+
+function loadPreferences(){
+  try{ ramaiPrefs = Object.assign({}, ramaiPrefs, JSON.parse(safeGet(LS_PREFS) || "{}") || {}); }catch(e){}
+}
+function savePreferences(){
+  safeSet(LS_PREFS, JSON.stringify(ramaiPrefs));
+}
+function getLanguageInstruction(){
+  const lang = ramaiPrefs.language === "Custom" ? (ramaiPrefs.languageCustom || "the language requested by the user") : ramaiPrefs.language;
+  return lang === "auto"
+    ? "Reply in the same language as the user's latest message. Follow explicit language requests."
+    : "Reply in " + lang + ". Understand multilingual and mixed-language input.";
+}
+function getSpeechLanguage(){
+  return ramaiPrefs.speechLang === "custom" ? (ramaiPrefs.speechLangCustom || "hi-IN") : (ramaiPrefs.speechLang || "hi-IN");
+}
 function getSelectedSpeechVoice(){
   if(!window.speechSynthesis) return null;
   const voices = window.speechSynthesis.getVoices() || [];
-  if(ramaiPrefs.voiceURI){ const exact = voices.find(v => v.voiceURI === ramaiPrefs.voiceURI); if(exact) return exact; }
+  if(ramaiPrefs.voiceURI){
+    const exact = voices.find(function(v){ return v.voiceURI === ramaiPrefs.voiceURI; });
+    if(exact) return exact;
+  }
   const prefix = getSpeechLanguage().split("-")[0].toLowerCase();
-  let matches = voices.filter(v => (v.lang || "").toLowerCase().startsWith(prefix));
+  let matches = voices.filter(function(v){ return (v.lang || "").toLowerCase().startsWith(prefix); });
   if(ramaiPrefs.voiceGender !== "any"){
-    const re = ramaiPrefs.voiceGender === "female" ? /female|woman|girl|zira|samantha|karen|susan|eva|aria|jenny/i : /male|man|david|mark|daniel|alex|guy|rishi/i;
-    const genderMatches = matches.filter(v => re.test(v.name)); if(genderMatches.length) matches = genderMatches;
+    const re = ramaiPrefs.voiceGender === "female"
+      ? /female|woman|girl|zira|samantha|karen|susan|eva|aria|jenny/i
+      : /male|man|david|mark|daniel|alex|guy|rishi/i;
+    const genderMatches = matches.filter(function(v){ return re.test(v.name); });
+    if(genderMatches.length) matches = genderMatches;
   }
   return matches[0] || null;
 }
 function populateVoiceOptions(){
-  const select = gbi("voiceSelect"); if(!select || !window.speechSynthesis) return;
-  const previous = ramaiPrefs.voiceURI; select.innerHTML = "";
-  const automatic = document.createElement("option"); automatic.value = ""; automatic.textContent = "Automatic (selected language)"; select.appendChild(automatic);
-  (window.speechSynthesis.getVoices() || []).forEach(v => { const opt=document.createElement("option"); opt.value=v.voiceURI; opt.textContent=v.name+" — "+v.lang; select.appendChild(opt); });
+  const select = gbi("voiceSelect");
+  if(!select || !window.speechSynthesis) return;
+  const previous = ramaiPrefs.voiceURI;
+  select.innerHTML = "";
+  const automatic = document.createElement("option");
+  automatic.value = "";
+  automatic.textContent = "Automatic (selected language)";
+  select.appendChild(automatic);
+  (window.speechSynthesis.getVoices() || []).forEach(function(v){
+    const opt = document.createElement("option");
+    opt.value = v.voiceURI;
+    opt.textContent = v.name + " — " + v.lang;
+    select.appendChild(opt);
+  });
   select.value = previous;
 }
 
@@ -86,6 +126,7 @@ let liveRecognition = null;
 let liveListening = false;
 let liveSending = false;
 let liveOnFinishSpeakCallback = null;
+let liveStreamDone = false;
 
 /* ================= DOM ================= */
 const ui = {};
@@ -110,56 +151,156 @@ function loadState(){
   if(!Array.isArray(crackChat)) crackChat = [];
 }
 
-/* ================= GEMINI CORE CALL ================= */
-async function geminiCall(systemPrompt, contents){
-  if(!apiKey) throw new Error("Pehle Settings me Google API Key daalo!");
-  let lastErr = "Unknown error";
+/* ================= RGB THINKING INDICATOR & SEND/STOP STATE ================= */
+function createRgbThinkingNode(label){
+  const wrap = document.createElement("div");
+  wrap.className = "rgb-thinking-box";
+  wrap.innerHTML =
+    '<span class="rgb-orb" aria-hidden="true"></span>' +
+    '<span class="rgb-thinking-text">' + (label || "Thinking...") + '</span>' +
+    '<span class="rgb-chevron">›</span>';
+  return wrap;
+}
+
+function setMainGeneratingState(active){
+  isMainGenerating = !!active;
+  if(!ui.sendBtn) return;
+  if(isMainGenerating){
+    ui.sendBtn.classList.add("is-stopping", "rgb-active-btn");
+    ui.sendBtn.title = "Stop generating";
+    ui.sendBtn.innerHTML = '<span class="stop-square"></span>';
+  } else {
+    ui.sendBtn.classList.remove("is-stopping", "rgb-active-btn");
+    ui.sendBtn.title = "Send";
+    ui.sendBtn.textContent = "➤";
+  }
+}
+
+/* ================= FAST STREAMING GEMINI CORE CALL ================= */
+async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
+  let lastErr = "Pehle Settings me Google API Key daalo!";
 
   for(let m = 0; m < MODELS.length; m++){
     const activeModel = MODELS[m];
-    for(let attempt = 1; attempt <= 3; attempt++){
-      let r, data;
+    const requestPayload = {
+      system_instruction: { parts: [{ text: systemPrompt }] },
+      contents: contents,
+      generationConfig: {
+        temperature: 0.15,
+        topP: 0.9,
+        maxOutputTokens: 8192
+      }
+    };
+
+    for(let attempt = 1; attempt <= 2; attempt++){
+      if(signal && signal.aborted) throw new Error("Stopped");
+      let r;
       try{
-        r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(activeModel) + ":generateContent?key=" + encodeURIComponent(apiKey), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ system_instruction:{ parts:[{ text:systemPrompt }] }, contents: contents })
-        });
-        data = await r.json().catch(function(){ return null; });
+        if(apiKey){
+          r = await fetch(
+            "https://generativelanguage.googleapis.com/v1beta/models/" +
+              encodeURIComponent(activeModel) +
+              ":streamGenerateContent?alt=sse&key=" +
+              encodeURIComponent(apiKey),
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(requestPayload),
+              signal: signal
+            }
+          );
+        } else {
+          r = await fetch("/api/chat?stream=1", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(Object.assign({ model: activeModel, stream: true }, requestPayload)),
+            signal: signal
+          });
+        }
       }catch(netErr){
+        if(netErr && netErr.name === "AbortError") throw new Error("Stopped");
         lastErr = "Network fail: " + (netErr && netErr.message ? netErr.message : netErr);
-        await sleep(1500 * attempt);
+        await sleep(350 * attempt);
         continue;
       }
 
-      if(r.ok){
+      if(!r.ok){
+        const errData = await r.json().catch(function(){ return null; });
+        const em = (errData && errData.error && errData.error.message)
+          ? errData.error.message
+          : (errData && typeof errData.error === "string" ? errData.error : "HTTP " + r.status);
+        lastErr = "API Error: " + em;
+
+        if(r.status === 503 || r.status === 429 || /high demand|overloaded|unavailable/i.test(em)){
+          await sleep(500 * attempt);
+          continue;
+        }
+        if(r.status === 404 || /not found|no longer available/i.test(em)){
+          break;
+        }
+        throw new Error(lastErr);
+      }
+
+      const contentType = (r.headers.get("content-type") || "").toLowerCase();
+      if(!r.body || contentType.indexOf("application/json") > -1){
+        const data = await r.json().catch(function(){ return null; });
         const cand = data && data.candidates && data.candidates[0];
         const parts = cand && cand.content && cand.content.parts;
         if(parts && parts.length){
-          return parts.map(function(p){ return p.text || ""; }).join("\n").trim();
+          const full = parts.map(function(p){ return p.text || ""; }).join("\n").trim();
+          if(typeof onChunk === "function") onChunk(full, full);
+          return full;
         }
         lastErr = "Empty AI response";
         break;
       }
 
-      const em = (data && data.error && data.error.message) ? data.error.message : "HTTP " + r.status;
-      lastErr = "API Error: " + em;
+      const reader = r.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buffer = "";
+      let fullText = "";
 
-      if(r.status === 503 || r.status === 429 || /high demand|overloaded|unavailable/i.test(em)){
-        await sleep(2000 * attempt);
-        continue;
+      while(true){
+        const step = await reader.read();
+        if(step.done) break;
+        buffer += decoder.decode(step.value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for(let i = 0; i < lines.length; i++){
+          const line = lines[i].trim();
+          if(!line.startsWith("data:")) continue;
+          const jsonStr = line.slice(5).trim();
+          if(!jsonStr || jsonStr === "[DONE]") continue;
+          try{
+            const chunkObj = JSON.parse(jsonStr);
+            const parts = chunkObj && chunkObj.candidates && chunkObj.candidates[0] &&
+                          chunkObj.candidates[0].content && chunkObj.candidates[0].content.parts;
+            if(parts && parts.length){
+              const delta = parts.map(function(p){ return p.text || ""; }).join("");
+              if(delta){
+                fullText += delta;
+                if(typeof onChunk === "function") onChunk(delta, fullText);
+              }
+            }
+          }catch(parseErr){}
+        }
       }
-      if(r.status === 404 || /not found|no longer available/i.test(em)){
-        break;
-      }
-      throw new Error(lastErr);
+
+      if(fullText.trim()) return fullText.trim();
+      lastErr = "Empty AI stream";
+      break;
     }
   }
 
   throw new Error(lastErr);
 }
 
-/* ================= VOICE POP-UP & CHUNK ENGINE ================= */
+async function geminiCall(systemPrompt, contents){
+  return await geminiStreamCall(systemPrompt, contents, null, null);
+}
+
+/* ================= VOICE POP-UP & STREAMING CHUNK ENGINE ================= */
 function cleanSpeechText(raw){
   return String(raw || "")
     .replace(/```[\s\S]*?```/g, " ")
@@ -192,6 +333,7 @@ function stopVoiceCompletely(){
   voicePaused = false;
   voiceChunks = [];
   voiceChunkIdx = 0;
+  liveStreamDone = true;
   liveOnFinishSpeakCallback = null;
   try{
     if(window.speechSynthesis) window.speechSynthesis.cancel();
@@ -219,6 +361,10 @@ function speakNextChunk(){
     return;
   }
   if(voiceChunkIdx >= voiceChunks.length){
+    if(!liveStreamDone){
+      setTimeout(speakNextChunk, 80);
+      return;
+    }
     const cb = liveOnFinishSpeakCallback;
     stopVoiceCompletely();
     if(typeof cb === "function") cb();
@@ -229,7 +375,7 @@ function speakNextChunk(){
   u.lang = getSpeechLanguage();
   const chosenVoice = getSelectedSpeechVoice();
   if(chosenVoice) u.voice = chosenVoice;
-  u.rate = 1.02;
+  u.rate = 1.06;
   u.onend = function(){
     if(!voiceActive || voicePaused) return;
     voiceChunkIdx += 1;
@@ -268,6 +414,7 @@ function enableVoiceReading(text, btn, onDone){
 
   activeSpeakBtn = btn || activeSpeakBtn;
   liveOnFinishSpeakCallback = (typeof onDone === "function") ? onDone : null;
+  liveStreamDone = true;
   voiceActive = true;
   voicePaused = false;
   syncVoiceButtons();
@@ -427,11 +574,17 @@ function attachAiSpeaker(bubble, getTextFn){
   };
 }
 
-/* ================= LIVE DOST CONVERSATION LOOP ================= */
-function setLiveStatus(msg){
+/* ================= FAST LIVE DOST CONVERSATION LOOP ================= */
+function setLiveStatus(msg, isThinking){
   if(!liveModalEl) return;
   const st = liveModalEl.querySelector(".live-dost-status");
-  if(st) st.textContent = msg;
+  if(!st) return;
+  st.innerHTML = "";
+  if(isThinking){
+    st.appendChild(createRgbThinkingNode(msg || "Thinking..."));
+  } else {
+    st.textContent = msg;
+  }
 }
 
 function stopLiveRecognitionOnly(){
@@ -451,15 +604,15 @@ function stopLiveDostSession(){
   liveSessionActive = false;
   liveSending = false;
   stopLiveRecognitionOnly();
-  pauseVoiceAtCurrent();
-  setLiveStatus("⏹ Live conversation band kar diya gaya.");
+  stopVoiceCompletely();
+  setLiveStatus("⏹ Live conversation band kar diya gaya.", false);
 }
 
 function startLiveMicTurn(){
   if(!liveSessionActive || liveSending || voiceActive) return;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if(!SR){
-    setLiveStatus("Is browser mein mic speech recognition nahi chal raha — neeche type karke baat karo.");
+    setLiveStatus("Is browser mein mic speech recognition nahi chal raha — neeche type karke baat karo.", false);
     return;
   }
   stopLiveRecognitionOnly();
@@ -467,59 +620,95 @@ function startLiveMicTurn(){
     const rec = new SR();
     liveRecognition = rec;
     rec.lang = getSpeechLanguage();
-    rec.interimResults = false;
+    rec.interimResults = true;
     rec.maxAlternatives = 1;
     liveListening = true;
-    setLiveStatus("🎤 Dost sun raha hai... ab bolo!");
+    setLiveStatus("🎤 Dost sun raha hai... ab bolo!", false);
+
+    let silenceCommitTimer = null;
+    let latestInterim = "";
+    let committed = false;
+
+    function commitSpoken(textToSend){
+      if(committed) return;
+      const clean = String(textToSend || "").trim();
+      if(!clean) return;
+      committed = true;
+      if(silenceCommitTimer) clearTimeout(silenceCommitTimer);
+      stopLiveRecognitionOnly();
+      sendLiveDostMessage(clean);
+    }
 
     rec.onresult = function(ev){
-      liveListening = false;
-      const spoken = (ev && ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || "";
-      const cleanSpoken = spoken.trim();
-      if(cleanSpoken){
-        sendLiveDostMessage(cleanSpoken);
-      } else if(liveSessionActive && !voiceActive && !liveSending){
-        setTimeout(startLiveMicTurn, 250);
+      if(committed || !ev || !ev.results) return;
+      let finalChunk = "";
+      let interimChunk = "";
+      for(let i = ev.resultIndex; i < ev.results.length; i++){
+        const res = ev.results[i];
+        const tr = (res && res[0] && res[0].transcript) || "";
+        if(res.isFinal) finalChunk += tr;
+        else interimChunk += tr;
+      }
+      if(finalChunk.trim()){
+        commitSpoken(finalChunk);
+        return;
+      }
+      if(interimChunk.trim()){
+        latestInterim = interimChunk.trim();
+        setLiveStatus("🎤 Sun raha hun: " + latestInterim, false);
+        if(silenceCommitTimer) clearTimeout(silenceCommitTimer);
+        silenceCommitTimer = setTimeout(function(){
+          if(latestInterim && liveSessionActive && !liveSending){
+            commitSpoken(latestInterim);
+          }
+        }, 650);
       }
     };
 
     rec.onerror = function(ev){
       liveListening = false;
+      if(silenceCommitTimer) clearTimeout(silenceCommitTimer);
       const errCode = ev && ev.error ? ev.error : "";
-      if(!liveSessionActive) return;
+      if(!liveSessionActive || committed) return;
       if(errCode === "not-allowed" || errCode === "service-not-allowed"){
-        setLiveStatus("🎤 Mic permission allow karo ya neeche type karke baat karo.");
+        setLiveStatus("🎤 Mic permission allow karo ya neeche type karke baat karo.", false);
         return;
       }
       if(!voiceActive && !liveSending){
         setTimeout(function(){
           if(liveSessionActive && !voiceActive && !liveSending) startLiveMicTurn();
-        }, 500);
+        }, 150);
       }
     };
 
     rec.onend = function(){
       liveListening = false;
+      if(silenceCommitTimer) clearTimeout(silenceCommitTimer);
+      if(committed) return;
+      if(latestInterim && liveSessionActive && !liveSending){
+        commitSpoken(latestInterim);
+        return;
+      }
       if(liveSessionActive && !voiceActive && !liveSending){
         setTimeout(function(){
           if(liveSessionActive && !voiceActive && !liveSending) startLiveMicTurn();
-        }, 250);
+        }, 120);
       }
     };
 
     rec.start();
   }catch(e){
     liveListening = false;
-    setLiveStatus("🎤 Mic start nahi ho paya — neeche type karke baat karo.");
+    setLiveStatus("🎤 Mic start nahi ho paya — neeche type karke baat karo.", false);
   }
 }
 
 async function sendLiveDostMessage(text, attachment){
   const q = String(text || "").trim();
-  if(!q || liveSending) return;
+  if((!q && !attachment) || liveSending) return;
 
   stopLiveRecognitionOnly();
-  pauseVoiceAtCurrent();
+  stopVoiceCompletely();
   liveSending = true;
 
   if(!currentChat()) ensureNewChat();
@@ -536,18 +725,61 @@ async function sendLiveDostMessage(text, attachment){
   if(!liveParts.length) liveParts.push({ text: "Please inspect the attached media." });
   c.messages.push({ role: "user", parts: liveParts });
   if(c.messages.length === 1 || c.title === "New Chat"){
-    c.title = q.slice(0, 30);
+    c.title = (q || (attachment && attachment.name) || "Live Chat").slice(0, 30);
   }
 
   renderMainMessages();
   if(liveModalEl) renderLiveMessagesBox(liveModalEl.querySelector(".live-dost-msgs"));
-  setLiveStatus("💭 Dost aapki baat sun kar jawab soch raha hai...");
+  setLiveStatus("Thinking...", true);
+
+  /* Live mode: stream sentences directly to voice engine for zero-delay speech */
+  let queuedSentenceCount = 0;
+  let startedSpeaking = false;
+  liveStreamDone = false;
+  voiceChunks = [];
+  voiceChunkIdx = 0;
+  liveOnFinishSpeakCallback = function(){
+    if(liveSessionActive && !liveSending){
+      startLiveMicTurn();
+    }
+  };
+
+  function pumpLiveStreamSpeech(soFarText, isFinal){
+    const clean = cleanSpeechText(soFarText);
+    if(!clean) return;
+    const rawParts = clean.match(/[^.!?।]+[.!?।]?/g) || [];
+    const completeCount = isFinal ? rawParts.length : Math.max(0, rawParts.length - 1);
+
+    for(let i = queuedSentenceCount; i < completeCount; i++){
+      const s = (rawParts[i] || "").trim();
+      if(s){
+        voiceChunks.push(s);
+        queuedSentenceCount = i + 1;
+      }
+    }
+
+    if(!startedSpeaking && voiceChunks.length > 0 && liveSessionActive){
+      startedSpeaking = true;
+      voiceActive = true;
+      voicePaused = false;
+      setLiveStatus("🔊 Dost bol raha hai...", false);
+      speakNextChunk();
+    }
+  }
 
   try{
-    const contents = c.messages.slice(-16).map(function(m){
+    const contents = c.messages.slice(-10).map(function(m){
       return { role: (m.role === "model" ? "model" : "user"), parts: m.parts };
     });
-    const reply = await geminiCall(PERSONA + "\n\nLANGUAGE PREFERENCE: " + getLanguageInstruction(), contents);
+    const liveSys =
+      PERSONA +
+      "\n\nLIVE VOICE MODE: Jawab chhota, natural, aur seedha 1-3 lines me do taaki turant bola ja sake." +
+      "\nLANGUAGE PREFERENCE: " + getLanguageInstruction();
+
+    const reply = await geminiStreamCall(liveSys, contents, function(delta, fullText){
+      pumpLiveStreamSpeech(fullText, false);
+    }, null);
+
     c.messages.push({ role: "model", parts: [{ text: reply }] });
     c.lastActive = Date.now();
     saveState();
@@ -556,24 +788,25 @@ async function sendLiveDostMessage(text, attachment){
     if(liveModalEl) renderLiveMessagesBox(liveModalEl.querySelector(".live-dost-msgs"));
 
     liveSending = false;
-    setLiveStatus("🔊 Dost bol raha hai...");
-    enableVoiceReading(reply, null, function(){
-      if(liveSessionActive && !liveSending){
-        startLiveMicTurn();
-      }
-    });
+    liveStreamDone = true;
+    pumpLiveStreamSpeech(reply, true);
+
+    if(!startedSpeaking){
+      if(liveSessionActive) startLiveMicTurn();
+    }
   }catch(err){
+    liveStreamDone = true;
     const errMsg = "⚠️ " + (err && err.message ? err.message : String(err));
     c.messages.push({ role: "model", parts: [{ text: errMsg }] });
     saveState();
     renderMainMessages();
     if(liveModalEl) renderLiveMessagesBox(liveModalEl.querySelector(".live-dost-msgs"));
     liveSending = false;
-    setLiveStatus(errMsg);
+    setLiveStatus(errMsg, false);
     if(liveSessionActive){
       setTimeout(function(){
         if(liveSessionActive && !voiceActive && !liveSending) startLiveMicTurn();
-      }, 600);
+      }, 350);
     }
   }
 }
@@ -610,7 +843,15 @@ function renderLiveMessagesBox(box){
       let media = null;
       if(mime.indexOf("image/") === 0) media = document.createElement("img");
       else if(mime.indexOf("video/") === 0){ media = document.createElement("video"); media.controls = true; }
-      if(media){ media.src = "data:" + mime + ";base64," + part.inlineData.data; media.style.maxWidth="180px"; media.style.maxHeight="180px"; media.style.display="block"; media.style.marginTop="7px"; media.style.borderRadius="9px"; row.appendChild(media); }
+      if(media){
+        media.src = "data:" + mime + ";base64," + part.inlineData.data;
+        media.style.maxWidth = "180px";
+        media.style.maxHeight = "180px";
+        media.style.display = "block";
+        media.style.marginTop = "7px";
+        media.style.borderRadius = "9px";
+        row.appendChild(media);
+      }
     });
     box.appendChild(row);
   });
@@ -711,16 +952,35 @@ function openLiveDostModal(autoStartLive){
     controls.appendChild(speakReplyBtn);
     controls.appendChild(stopSpeakBtn);
     controls.appendChild(micListenBtn);
-    const liveAttachBtn = document.createElement("button"); liveAttachBtn.type="button"; liveAttachBtn.textContent="📎 Photo/Video";
-    liveAttachBtn.style.cssText="padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:#1e2636;color:#fff;cursor:pointer";
-    const liveFileInput=document.createElement("input"); liveFileInput.type="file"; liveFileInput.accept="image/*,video/*"; liveFileInput.hidden=true;
-    liveAttachBtn.addEventListener("click",()=>liveFileInput.click());
-    liveFileInput.addEventListener("change",async function(){ const f=liveFileInput.files&&liveFileInput.files[0]; if(!f)return;
-      if(f.size>MAX_INLINE){setLiveStatus("⚠️ File 5 MB se badi hai. Chhoti photo/video select karo.");liveFileInput.value="";return;}
-      try{const b64=await readFileBase64(f);livePendingAttachment={inlineData:{mimeType:f.type||"application/octet-stream",data:b64},name:f.name};setLiveStatus("📎 "+f.name+" ready — ab message bhejo.");}
-      catch(err){setLiveStatus("File read nahi ho payi.");} liveFileInput.value="";
+
+    const liveAttachBtn = document.createElement("button");
+    liveAttachBtn.type = "button";
+    liveAttachBtn.textContent = "📎 Photo/Video";
+    liveAttachBtn.style.cssText = "padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:#1e2636;color:#fff;cursor:pointer";
+    const liveFileInput = document.createElement("input");
+    liveFileInput.type = "file";
+    liveFileInput.accept = "image/*,video/*";
+    liveFileInput.hidden = true;
+    liveAttachBtn.addEventListener("click", function(){ liveFileInput.click(); });
+    liveFileInput.addEventListener("change", async function(){
+      const f = liveFileInput.files && liveFileInput.files[0];
+      if(!f) return;
+      if(f.size > MAX_INLINE){
+        setLiveStatus("⚠️ File 5 MB se badi hai. Chhoti photo/video select karo.", false);
+        liveFileInput.value = "";
+        return;
+      }
+      try{
+        const b64 = await readFileBase64(f);
+        livePendingAttachment = { inlineData: { mimeType: f.type || "application/octet-stream", data: b64 }, name: f.name };
+        setLiveStatus("📎 " + f.name + " ready — ab message bhejo.", false);
+      }catch(err){
+        setLiveStatus("File read nahi ho payi.", false);
+      }
+      liveFileInput.value = "";
     });
-    controls.appendChild(liveAttachBtn); controls.appendChild(liveFileInput);
+    controls.appendChild(liveAttachBtn);
+    controls.appendChild(liveFileInput);
 
     const msgBox = document.createElement("div");
     msgBox.className = "live-dost-msgs";
@@ -787,7 +1047,7 @@ function openLiveDostModal(autoStartLive){
       liveSessionActive = true;
       const last = getLastAiText();
       if(last){
-        setLiveStatus("🔊 Dost bol raha hai...");
+        setLiveStatus("🔊 Dost bol raha hai...", false);
         enableVoiceReading(last, null, function(){
           if(liveSessionActive && !liveSending) startLiveMicTurn();
         });
@@ -812,7 +1072,7 @@ function openLiveDostModal(autoStartLive){
       liveInput.value = "";
       liveSessionActive = true;
       sendLiveDostMessage(q, livePendingAttachment);
-       livePendingAttachment = null;
+      livePendingAttachment = null;
     }
 
     sendLiveBtn.addEventListener("click", triggerManualLiveSend);
@@ -873,93 +1133,7 @@ function hideGiantMicAndMountComposerLiveBtn(){
   }
 }
 
-/* ================= SMART MARKDOWN + CODE BLOCKS ================= */
-function appendInlineMarkdown(parent, text){
-  // Safe inline formatting: text is always inserted with textContent, never as HTML.
-  const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;
-  let last = 0, match;
-  while((match = re.exec(text))){
-    if(match.index > last) parent.appendChild(document.createTextNode(text.slice(last, match.index)));
-    const token = match[0];
-    const el = document.createElement(token.startsWith('`') ? 'code' : (token.startsWith('**') ? 'strong' : 'em'));
-    el.textContent = token.startsWith('`') ? token.slice(1,-1) : (token.startsWith('**') ? token.slice(2,-2) : token.slice(1,-1));
-    parent.appendChild(el);
-    last = re.lastIndex;
-  }
-  if(last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
-}
-
-function copyCodeText(code, button){
-  const original = button.textContent;
-  const done = function(){ button.textContent = 'Copied!'; button.classList.add('copied'); setTimeout(function(){ button.textContent = original; button.classList.remove('copied'); }, 1500); };
-  const fail = function(){ button.textContent = 'Select & copy'; setTimeout(function(){ button.textContent = original; }, 1600); };
-  if(navigator.clipboard && window.isSecureContext){
-    navigator.clipboard.writeText(code).then(done).catch(function(){ fallbackCopyCode(code, done, fail); });
-  } else fallbackCopyCode(code, done, fail);
-}
-
-function fallbackCopyCode(code, done, fail){
-  const area = document.createElement('textarea');
-  area.value = code; area.setAttribute('readonly','');
-  area.style.position = 'fixed'; area.style.opacity = '0'; area.style.pointerEvents = 'none';
-  document.body.appendChild(area); area.select();
-  let ok = false;
-  try{ ok = document.execCommand('copy'); }catch(e){}
-  area.remove();
-  if(ok) done(); else fail();
-}
-
-function renderAssistantContent(target, source){
-  if(!target) return;
-  target.textContent = '';
-  const text = String(source || '').replace(/\r\n?/g, '\n');
-  const lines = text.split('\n');
-  let i = 0, paragraph = [], list = null;
-  function flushParagraph(){
-    if(!paragraph.length) return;
-    const p = document.createElement('p');
-    paragraph.forEach(function(line, idx){ if(idx) p.appendChild(document.createElement('br')); appendInlineMarkdown(p, line); });
-    target.appendChild(p); paragraph = [];
-  }
-  function closeList(){ if(list){ target.appendChild(list); list = null; } }
-  while(i < lines.length){
-    const line = lines[i];
-    const fence = line.match(/^\s*```\s*([\w.+#-]*)\s*$/);
-    if(fence){
-      flushParagraph(); closeList();
-      const language = fence[1] || 'code';
-      const codeLines = []; i++;
-      while(i < lines.length && !/^\s*```\s*$/.test(lines[i])){ codeLines.push(lines[i]); i++; }
-      if(i < lines.length) i++;
-      const wrap = document.createElement('section'); wrap.className = 'code-card';
-      const bar = document.createElement('div'); bar.className = 'code-card-head';
-      const lang = document.createElement('span'); lang.className = 'code-language'; lang.textContent = language.toUpperCase();
-      const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'code-copy-btn'; copy.textContent = 'Copy Code';
-      const codeText = codeLines.join('\n');
-      copy.addEventListener('click', function(){ copyCodeText(codeText, copy); });
-      bar.appendChild(lang); bar.appendChild(copy);
-      const pre = document.createElement('pre'); const code = document.createElement('code');
-      code.className = 'language-' + language; code.textContent = codeText;
-      pre.appendChild(code); wrap.appendChild(bar); wrap.appendChild(pre); target.appendChild(wrap);
-      continue;
-    }
-    if(!line.trim()){ flushParagraph(); closeList(); i++; continue; }
-    const heading = line.match(/^\s{0,3}(#{1,3})\s+(.+)$/);
-    if(heading){ flushParagraph(); closeList(); const h=document.createElement('h'+heading[1].length); appendInlineMarkdown(h, heading[2]); target.appendChild(h); i++; continue; }
-    const bullet = line.match(/^\s*[-*+]\s+(.+)$/);
-    const numbered = line.match(/^\s*\d+[.)]\s+(.+)$/);
-    if(bullet || numbered){
-      flushParagraph();
-      const wanted = numbered ? 'ol' : 'ul';
-      if(!list || list.tagName.toLowerCase() !== wanted){ closeList(); list=document.createElement(wanted); }
-      const li=document.createElement('li'); appendInlineMarkdown(li, (bullet || numbered)[1]); list.appendChild(li); i++; continue;
-    }
-    closeList(); paragraph.push(line); i++;
-  }
-  flushParagraph(); closeList();
-}
-
-/* ================= BUBBLES ================= */
+/* ================= BUBBLES & PROFESSIONAL CODE RENDERER ================= */
 function makeBubble(container, role){
   if(!container) return null;
   const div = document.createElement("div");
@@ -975,6 +1149,81 @@ function makeBubble(container, role){
 function getBubbleBody(bubble){
   if(!bubble) return null;
   return bubble.querySelector(".msg-body") || bubble;
+}
+
+function renderFormattedText(target, rawText){
+  if(!target) return;
+  const text = String(rawText || "");
+  const fenceRegex = /```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g;
+  let lastIndex = 0;
+  let match;
+  let hasCode = false;
+
+  while((match = fenceRegex.exec(text)) !== null){
+    hasCode = true;
+    const before = text.slice(lastIndex, match.index);
+    if(before.trim()){
+      const p = document.createElement("div");
+      p.className = "msg-text-part";
+      p.textContent = before.trim();
+      target.appendChild(p);
+    }
+
+    const lang = (match[1] || "CODE").toUpperCase();
+    const codeStr = (match[2] || "").replace(/\n$/, "");
+
+    const wrap = document.createElement("div");
+    wrap.className = "code-block-wrap";
+
+    const header = document.createElement("div");
+    header.className = "code-block-head";
+
+    const langTag = document.createElement("span");
+    langTag.className = "code-lang";
+    langTag.textContent = lang;
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "code-copy-btn";
+    copyBtn.textContent = "Copy";
+    copyBtn.addEventListener("click", function(e){
+      e.stopPropagation();
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(codeStr).then(function(){
+          copyBtn.textContent = "Copied ✓";
+          setTimeout(function(){ copyBtn.textContent = "Copy"; }, 1600);
+        }).catch(function(){});
+      }
+    });
+
+    header.appendChild(langTag);
+    header.appendChild(copyBtn);
+
+    const pre = document.createElement("pre");
+    pre.className = "code-pre";
+    const codeEl = document.createElement("code");
+    codeEl.textContent = codeStr;
+    pre.appendChild(codeEl);
+
+    wrap.appendChild(header);
+    wrap.appendChild(pre);
+    target.appendChild(wrap);
+
+    lastIndex = fenceRegex.lastIndex;
+  }
+
+  if(!hasCode){
+    target.textContent += (target.textContent ? "\n" : "") + text;
+    return;
+  }
+
+  const tail = text.slice(lastIndex);
+  if(tail.trim()){
+    const pTail = document.createElement("div");
+    pTail.className = "msg-text-part";
+    pTail.textContent = tail.trim();
+    target.appendChild(pTail);
+  }
 }
 
 function renderMediaPart(part, bubble){
@@ -1076,14 +1325,18 @@ function renderMainMessages(){
     (m.parts || []).forEach(function(p){
       if(!p) return;
       if(typeof p.text === "string"){
+        if(m.role === "user"){
+          body.textContent += (body.textContent ? "\n" : "") + p.text;
+        } else {
+          renderFormattedText(body, p.text);
+        }
         msgText += (msgText ? "\n" : "") + p.text;
       } else if(p.inlineData){
         renderMediaPart(p, b);
       }
     });
-    if(msgText.trim()){
-      if(m.role === "user") body.textContent = msgText;
-      else { renderAssistantContent(body, msgText); attachAiSpeaker(b, function(){ return msgText; }); }
+    if(m.role !== "user" && msgText.trim()){
+      attachAiSpeaker(b, function(){ return msgText; });
     }
   });
   ui.messages.scrollTop = ui.messages.scrollHeight;
@@ -1133,8 +1386,17 @@ async function handlePick(fileList){
   }
 }
 
-/* ================= SEND MAIN ================= */
+/* ================= SEND MAIN (INSTANT STREAMING + RGB THINKING) ================= */
 async function sendMain(){
+  if(isMainGenerating){
+    if(activeAbortCtrl){
+      try{ activeAbortCtrl.abort(); }catch(e){}
+      activeAbortCtrl = null;
+    }
+    setMainGeneratingState(false);
+    return;
+  }
+
   if(!ui.userInput) return;
   const raw = ui.userInput.value.trim();
   const att = (pendingAttach && typeof pendingAttach === "object") ? pendingAttach : null;
@@ -1168,36 +1430,88 @@ async function sendMain(){
 
   const tb = makeBubble(ui.messages, "ai");
   const tBody = getBubbleBody(tb);
-  if(tb) tb.classList.add("typing");
+  if(tb && tBody){
+    tb.classList.add("rgb-streaming-bubble");
+    tBody.appendChild(createRgbThinkingNode("Thinking..."));
+  }
+
+  const abortCtrl = new AbortController();
+  activeAbortCtrl = abortCtrl;
+  setMainGeneratingState(true);
+
+  let streamedText = "";
+  let renderPending = false;
+
+  function scheduleStreamRender(latestText){
+    streamedText = latestText;
+    if(renderPending) return;
+    renderPending = true;
+    requestAnimationFrame(function(){
+      renderPending = false;
+      if(!tBody) return;
+      tBody.innerHTML = "";
+      const statusBar = createRgbThinkingNode("Writing reply...");
+      statusBar.classList.add("compact-writing");
+      tBody.appendChild(statusBar);
+      const liveContent = document.createElement("div");
+      liveContent.className = "stream-live-content";
+      liveContent.textContent = streamedText;
+      tBody.appendChild(liveContent);
+      if(ui.messages) ui.messages.scrollTop = ui.messages.scrollHeight;
+    });
+  }
 
   try{
     const contents = [];
-    c.messages.slice(-16).forEach(function(m){
+    c.messages.slice(-12).forEach(function(m){
       if(m && m.parts) contents.push({ role: (m.role === "model" ? "model" : "user"), parts: m.parts });
     });
     if(contents.length === 0) contents.push({ role: "user", parts: [{ text: "Hello" }] });
 
-    const answer = await geminiCall(PERSONA + "\n\nLANGUAGE PREFERENCE: " + getLanguageInstruction(), contents);
+    const answer = await geminiStreamCall(
+      PERSONA + "\n\nLANGUAGE PREFERENCE: " + getLanguageInstruction(),
+      contents,
+      function(delta, full){
+        scheduleStreamRender(full);
+      },
+      abortCtrl.signal
+    );
+
     if(tb){
-      tb.classList.remove("typing");
-      if(tBody) renderAssistantContent(tBody, answer);
+      tb.classList.remove("rgb-streaming-bubble");
+      if(tBody){
+        tBody.innerHTML = "";
+        renderFormattedText(tBody, answer);
+      }
       attachAiSpeaker(tb, function(){ return answer; });
     }
     c.messages.push({ role: "model", parts: [{ text: answer }] });
   }catch(e){
-    const errTxt = "⚠️ " + (e && e.message ? e.message : String(e));
+    const stopped = e && e.message === "Stopped";
+    const finalTxt = stopped
+      ? (streamedText ? streamedText + "\n\n⏹ [Stopped]" : "⏹ Generation rok di gayi.")
+      : ("⚠️ " + (e && e.message ? e.message : String(e)));
+
     if(tb){
-      tb.classList.remove("typing");
-      if(tBody) tBody.textContent = errTxt;
-      attachAiSpeaker(tb, function(){ return errTxt; });
+      tb.classList.remove("rgb-streaming-bubble");
+      if(tBody){
+        tBody.innerHTML = "";
+        if(stopped && streamedText) renderFormattedText(tBody, finalTxt);
+        else tBody.textContent = finalTxt;
+      }
+      attachAiSpeaker(tb, function(){ return finalTxt; });
     }
-    c.messages.push({ role: "model", parts: [{ text: errTxt }] });
+    c.messages.push({ role: "model", parts: [{ text: finalTxt }] });
+  }finally{
+    activeAbortCtrl = null;
+    setMainGeneratingState(false);
   }
 
   c.lastActive = Date.now();
   hideAiKeyboard();
   saveState();
   renderHistory();
+  if(ui.messages) ui.messages.scrollTop = ui.messages.scrollHeight;
 }
 
 /* ================= AWAY / 1-MINUTE WATCHER ================= */
@@ -1256,7 +1570,7 @@ function getLastAiText(){
 }
 
 function assistantIntro(){
-  const line = "Main hoon RAM Bhai ka personal AI assistant! Main aapki kya madad kar sakta hun? Main insano ki feelings samajhta hun, aur duniya ka koi bhi sawal ho — turant seedha jawab dunga!";
+  const line = "Main hoon RAM Bhai ka personal AI assistant! Main aapki kya madad kar sakta hun? Coding, mod menu logic, ya koi bhi technical sawal ho — seedha bolo!";
   ensureNewChat();
   const c = currentChat();
   if(c){
@@ -1334,9 +1648,7 @@ function handleKeyboardClick(e){
   if(!special) return;
 
   if(special === "SHIFT"){ kbShift = !kbShift; updateLetterCase(); return; }
-
   if(special === "SPACE"){ kbInsertChar(" "); return; }
-
   if(special === "BKSP"){
     if(!ui.userInput) return;
     const val = ui.userInput.value;
@@ -1346,9 +1658,7 @@ function handleKeyboardClick(e){
     }
     return;
   }
-
   if(special === "ENTER"){ kbInsertChar("\n"); return; }
-
   if(special === "ABC"){ hideAiKeyboard(); return; }
 }
 
@@ -1509,33 +1819,51 @@ async function sendTool(){
   const q = ui.toolInput.value.trim();
   if(!q && !toolContext) return;
 
-  toolChat.push({ role: "user", text: q || "Is analyzed APK ka solution do" });
+  toolChat.push({ role: "user", text: q || "Is analyzed APK ka analysis aur steps do" });
   renderToolMessages();
   ui.toolInput.value = "";
 
   const tb = makeBubble(ui.toolMessages, "ai");
   const tBody = getBubbleBody(tb);
-  if(tb) tb.classList.add("typing");
+  if(tb && tBody){
+    tb.classList.add("rgb-streaming-bubble");
+    tBody.appendChild(createRgbThinkingNode("Thinking..."));
+  }
 
-  const sys = PERSONA + "\n\nCRACK-TOOL MODE. Analysis report:\n" + (toolContext || "[no file analyzed]") +
-    "\nAgar password/packer hai to EXACT steps do: jadx-gui, apktool d/b, smali edit, apksigner sign — copy-paste ready.";
+  const sys = PERSONA + "\n\nTOOL BOX MODE. Analysis report:\n" + (toolContext || "[no file analyzed]") +
+    "\nExact jadx-gui, apktool, smali, aur apksigner inspection steps clean format me do.";
 
   const convo = toolChat.slice(-6).map(function(m){
     return (m.role === "user" ? "USER: " : "AI: ") + (m.text || "");
   }).join("\n");
 
   try{
-    const txt = await geminiCall(sys, [{ role: "user", parts: [{ text: convo + "\n\nAb jawab do:" }] }]);
+    const txt = await geminiStreamCall(sys, [{ role: "user", parts: [{ text: convo + "\n\nAb jawab do:" }] }], function(delta, full){
+      if(!tBody) return;
+      tBody.innerHTML = "";
+      const bar = createRgbThinkingNode("Writing reply...");
+      bar.classList.add("compact-writing");
+      tBody.appendChild(bar);
+      const live = document.createElement("div");
+      live.className = "stream-live-content";
+      live.textContent = full;
+      tBody.appendChild(live);
+      if(ui.toolMessages) ui.toolMessages.scrollTop = ui.toolMessages.scrollHeight;
+    }, null);
+
     if(tb){
-      tb.classList.remove("typing");
-      if(tBody) renderAssistantContent(tBody, txt);
+      tb.classList.remove("rgb-streaming-bubble");
+      if(tBody){
+        tBody.innerHTML = "";
+        renderFormattedText(tBody, txt);
+      }
       attachAiSpeaker(tb, function(){ return txt; });
     }
     toolChat.push({ role: "model", text: txt });
   }catch(e){
     const errTxt = "⚠️ " + (e && e.message ? e.message : String(e));
     if(tb){
-      tb.classList.remove("typing");
+      tb.classList.remove("rgb-streaming-bubble");
       if(tBody) tBody.textContent = errTxt;
       attachAiSpeaker(tb, function(){ return errTxt; });
     }
@@ -1550,7 +1878,10 @@ function renderToolMessages(){
     const b = makeBubble(ui.toolMessages, m.role);
     const body = getBubbleBody(b);
     const txt = m.text || "";
-    if(body){ if(m.role === "user") body.textContent = txt; else renderAssistantContent(body, txt); }
+    if(body){
+      if(m.role === "user") body.textContent = txt;
+      else renderFormattedText(body, txt);
+    }
     if(b && m.role !== "user" && txt.trim()){
       attachAiSpeaker(b, function(){ return txt; });
     }
@@ -1566,7 +1897,10 @@ function renderCrackMessages(){
     const b = makeBubble(ui.crackMessages, m.role);
     const body = getBubbleBody(b);
     const txt = m.text || "";
-    if(body){ if(m.role === "user") body.textContent = txt; else renderAssistantContent(body, txt); }
+    if(body){
+      if(m.role === "user") body.textContent = txt;
+      else renderFormattedText(body, txt);
+    }
     if(b && m.role !== "user" && txt.trim()){
       attachAiSpeaker(b, function(){ return txt; });
     }
@@ -1663,7 +1997,10 @@ async function sendCrack(){
 
   const tb = makeBubble(ui.crackMessages, "ai");
   const tBody = getBubbleBody(tb);
-  if(tb) tb.classList.add("typing");
+  if(tb && tBody){
+    tb.classList.add("rgb-streaming-bubble");
+    tBody.appendChild(createRgbThinkingNode("Thinking..."));
+  }
   crackBusy = true;
 
   const convo = crackChat.slice(-8).map(function(m){
@@ -1671,20 +2008,35 @@ async function sendCrack(){
   }).join("\n");
 
   const prompt = "=== EXTRACTED DATA ===\n" + (crackContext || "[koi file analyze nahi hui — pehle APK/.so upload karo]") +
-                 "\n\n=== CONVERSATION ===\n" + convo + "\n\nAb crack-engineer banke jawab do:";
+                 "\n\n=== CONVERSATION ===\n" + convo + "\n\nAb binary/code analysis jawab do:";
 
   try{
-    const txt = await geminiCall(CRACK_PERSONA, [{ role: "user", parts: [{ text: prompt }] }]);
+    const txt = await geminiStreamCall(CRACK_PERSONA, [{ role: "user", parts: [{ text: prompt }] }], function(delta, full){
+      if(!tBody) return;
+      tBody.innerHTML = "";
+      const bar = createRgbThinkingNode("Writing reply...");
+      bar.classList.add("compact-writing");
+      tBody.appendChild(bar);
+      const live = document.createElement("div");
+      live.className = "stream-live-content";
+      live.textContent = full;
+      tBody.appendChild(live);
+      if(ui.crackMessages) ui.crackMessages.scrollTop = ui.crackMessages.scrollHeight;
+    }, null);
+
     if(tb){
-      tb.classList.remove("typing");
-      if(tBody) renderAssistantContent(tBody, txt);
+      tb.classList.remove("rgb-streaming-bubble");
+      if(tBody){
+        tBody.innerHTML = "";
+        renderFormattedText(tBody, txt);
+      }
       attachAiSpeaker(tb, function(){ return txt; });
     }
     crackChat.push({ role: "model", text: txt });
   }catch(e){
     const errTxt = "⚠️ " + (e && e.message ? e.message : String(e));
     if(tb){
-      tb.classList.remove("typing");
+      tb.classList.remove("rgb-streaming-bubble");
       if(tBody) tBody.textContent = errTxt;
       attachAiSpeaker(tb, function(){ return errTxt; });
     }
@@ -1843,26 +2195,39 @@ function bindEvents(){
   /* --- Settings --- */
   if(ui.settingsBtn) ui.settingsBtn.addEventListener("click", function(){
     if(ui.settingsModal) ui.settingsModal.classList.remove("hidden");
-    if(ui.languageSelect) ui.languageSelect.value=ramaiPrefs.language||"auto";
-    if(ui.languageCustomInput) ui.languageCustomInput.value=ramaiPrefs.languageCustom||"";
-    if(ui.speechLangSelect) ui.speechLangSelect.value=ramaiPrefs.speechLang||"hi-IN";
-    if(ui.speechLangCustomInput) ui.speechLangCustomInput.value=ramaiPrefs.speechLangCustom||"";
-    if(ui.voiceGenderSelect) ui.voiceGenderSelect.value=ramaiPrefs.voiceGender||"any";
+    if(ui.apiKeyInput && apiKey) ui.apiKeyInput.value = apiKey;
+    if(ui.languageSelect) ui.languageSelect.value = ramaiPrefs.language || "auto";
+    if(ui.languageCustomInput) ui.languageCustomInput.value = ramaiPrefs.languageCustom || "";
+    if(ui.speechLangSelect) ui.speechLangSelect.value = ramaiPrefs.speechLang || "hi-IN";
+    if(ui.speechLangCustomInput) ui.speechLangCustomInput.value = ramaiPrefs.speechLangCustom || "";
+    if(ui.voiceGenderSelect) ui.voiceGenderSelect.value = ramaiPrefs.voiceGender || "any";
     populateVoiceOptions();
   });
-  if(ui.closeSettingsBtn) ui.closeSettingsBtn.addEventListener("click",function(){if(ui.settingsModal)ui.settingsModal.classList.add("hidden");});
-  if(ui.savePrefsBtn) ui.savePrefsBtn.addEventListener("click",function(){
-    ramaiPrefs.language=ui.languageSelect?ui.languageSelect.value:"auto";
-    ramaiPrefs.languageCustom=ui.languageCustomInput?ui.languageCustomInput.value.trim():"";
-    ramaiPrefs.speechLang=ui.speechLangSelect?ui.speechLangSelect.value:"hi-IN";
-    ramaiPrefs.speechLangCustom=ui.speechLangCustomInput?ui.speechLangCustomInput.value.trim():"";
-    ramaiPrefs.voiceGender=ui.voiceGenderSelect?ui.voiceGenderSelect.value:"any";
-    ramaiPrefs.voiceURI=ui.voiceSelect?ui.voiceSelect.value:""; savePreferences();
-    if(ui.settingsModal)ui.settingsModal.classList.add("hidden"); alert("Language aur voice settings save ho gayi!");
+  if(ui.closeSettingsBtn) ui.closeSettingsBtn.addEventListener("click", function(){
+    if(ui.settingsModal) ui.settingsModal.classList.add("hidden");
   });
-  if(ui.voiceGenderSelect) ui.voiceGenderSelect.addEventListener("change",function(){ramaiPrefs.voiceGender=ui.voiceGenderSelect.value;ramaiPrefs.voiceURI="";populateVoiceOptions();});
-  if(ui.speechLangSelect) ui.speechLangSelect.addEventListener("change",function(){ramaiPrefs.speechLang=ui.speechLangSelect.value;ramaiPrefs.voiceURI="";populateVoiceOptions();});
-  if(window.speechSynthesis) window.speechSynthesis.onvoiceschanged=populateVoiceOptions;
+  if(ui.savePrefsBtn) ui.savePrefsBtn.addEventListener("click", function(){
+    ramaiPrefs.language = ui.languageSelect ? ui.languageSelect.value : "auto";
+    ramaiPrefs.languageCustom = ui.languageCustomInput ? ui.languageCustomInput.value.trim() : "";
+    ramaiPrefs.speechLang = ui.speechLangSelect ? ui.speechLangSelect.value : "hi-IN";
+    ramaiPrefs.speechLangCustom = ui.speechLangCustomInput ? ui.speechLangCustomInput.value.trim() : "";
+    ramaiPrefs.voiceGender = ui.voiceGenderSelect ? ui.voiceGenderSelect.value : "any";
+    ramaiPrefs.voiceURI = ui.voiceSelect ? ui.voiceSelect.value : "";
+    savePreferences();
+    if(ui.settingsModal) ui.settingsModal.classList.add("hidden");
+    alert("Language aur voice settings save ho gayi!");
+  });
+  if(ui.voiceGenderSelect) ui.voiceGenderSelect.addEventListener("change", function(){
+    ramaiPrefs.voiceGender = ui.voiceGenderSelect.value;
+    ramaiPrefs.voiceURI = "";
+    populateVoiceOptions();
+  });
+  if(ui.speechLangSelect) ui.speechLangSelect.addEventListener("change", function(){
+    ramaiPrefs.speechLang = ui.speechLangSelect.value;
+    ramaiPrefs.voiceURI = "";
+    populateVoiceOptions();
+  });
+  if(window.speechSynthesis) window.speechSynthesis.onvoiceschanged = populateVoiceOptions;
   if(ui.saveKeyBtn) ui.saveKeyBtn.addEventListener("click", function(){
     const v = ((ui.apiKeyInput && ui.apiKeyInput.value) || "").trim();
     if(!v){ alert("Key khali hai!"); return; }
@@ -1894,4 +2259,4 @@ if(document.readyState === "loading"){
   initApp();
 }
 
-console.log("[RAM-AI] Loaded ✔ (Chat + AI Keyboard + ToolBox + LIB Crack AI)");
+console.log("[RAM-AI] Loaded ✔ (Fast Stream + RGB Thinking + AI Keyboard + ToolBox + LIB Crack AI)");
