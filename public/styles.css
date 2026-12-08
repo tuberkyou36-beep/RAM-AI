@@ -215,3 +215,23 @@ textarea:focus{ border-color:var(--accent); }
   .kb-wide{ flex:0 0 44px; }
   .assistant-toggle{ right:12px; bottom:126px; width:50px; height:50px; font-size:21px; }
 }
+
+
+/* ===== RAM-AI SETTINGS + LIVE CLOUD ORB ADDITIONS ===== */
+.top-actions{display:flex;align-items:center;gap:8px}
+.settings-head{display:flex;align-items:center;justify-content:space-between;width:100%}
+.settings-section{text-align:left;margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:14px;background:rgba(0,0,0,.12)}
+.settings-section h3{font-size:15px;margin-bottom:5px}
+.settings-label{display:block;text-align:left;color:var(--muted);font-size:12px;margin:10px 0 5px}
+.settings-select{display:block;width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);color:var(--text);font-size:14px;outline:none;margin-top:8px}
+.settings-select:focus{border-color:var(--accent)}
+.settings-divider{height:1px;background:var(--border);margin:16px 0}
+.settings-box{max-height:94vh;overflow-y:auto}
+.settings-box .logo-ring.small{margin:0}
+.settings-box .muted{margin:4px 0}
+#ramaiLiveDostModal .live-cloud-orb{width:132px;height:132px;margin:8px auto 2px;position:relative;border-radius:50%;background:radial-gradient(circle at 50% 48%,#f8ffff 0 4%,#a5f3fc 12%,#38bdf8 29%,#2563eb 49%,rgba(37,99,235,.12) 72%,transparent 74%);filter:drop-shadow(0 0 18px rgba(56,189,248,.75));animation:cloudFloat 4s ease-in-out infinite}
+#ramaiLiveDostModal .live-cloud-orb:before,#ramaiLiveDostModal .live-cloud-orb:after{content:"";position:absolute;inset:17px;border-radius:48% 52% 55% 45%;background:radial-gradient(ellipse at 35% 30%,rgba(255,255,255,.92),rgba(125,211,252,.35) 35%,rgba(37,99,235,.08) 70%,transparent);filter:blur(5px);animation:cloudTurn 9s linear infinite}
+#ramaiLiveDostModal .live-cloud-orb:after{inset:29px;background:radial-gradient(ellipse at 65% 55%,rgba(224,242,254,.9),rgba(56,189,248,.25) 45%,transparent 72%);animation-direction:reverse;animation-duration:7s}
+@keyframes cloudFloat{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-7px) scale(1.045)}}
+@keyframes cloudTurn{to{transform:rotate(360deg)}}
+@media(max-width:600px){.settings-box{padding:18px}.settings-section{padding:10px}}
