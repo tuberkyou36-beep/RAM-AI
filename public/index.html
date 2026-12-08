@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
 <title>RAM-AI</title>
-<link rel="stylesheet" href="styles.css?v=5" />
+<link rel="stylesheet" href="styles.css?v=6" />
 <link rel="manifest" href="manifest.json" />
 </head>
 <body>
@@ -32,6 +32,16 @@
 
 <!-- ===== MAIN CHAT ===== -->
 <main class="chat-area">
+  <!-- Main task selector: separate photo editing and error fixing -->
+  <nav class="task-mode-bar" aria-label="Choose RAM-AI task">
+    <button id="photoModeBtn" class="task-mode-btn photo-mode" type="button" aria-pressed="false">
+      <span class="task-mode-icon">📸</span><span><strong>Edit Photo</strong><small>AI photo editing</small></span>
+    </button>
+    <button id="errorModeBtn" class="task-mode-btn error-mode active" type="button" aria-pressed="true">
+      <span class="task-mode-icon">🛠️</span><span><strong>Fix Error</strong><small>Photo, code &amp; bugs</small></span>
+    </button>
+  </nav>
+  <div id="modeHint" class="mode-hint">🛠️ Fix Error mode: screenshot, photo ya code bhejo aur problem batao.</div>
   <div id="messages" class="messages">
     <div id="welcome" class="welcome">
       <div class="logo-ring">⚡</div>
@@ -175,6 +185,6 @@
 <input type="file" id="fileAny" hidden />
 <input type="file" id="fileVideo" accept="video/*" hidden />
 
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
