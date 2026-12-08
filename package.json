@@ -1,13 +1,17 @@
 {
   "name": "ram-ai",
   "version": "1.0.0",
-  "description": "RAM-AI - Personal Cheat/Mod-Menu Dev & Code Assistant with LIB Crack AI",
-  "main": "start.js",
+  "private": true,
+  "description": "RAM-AI web application",
+  "main": "server.js",
   "scripts": {
-    "start": "node start.js"
+    "start": "node server.js",
+    "start:legacy": "node start.js"
   },
-  "engines": { "node": ">=16" },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
-    "express": "^4.19.2"
+    "express": "^4.21.2"
   }
 }
