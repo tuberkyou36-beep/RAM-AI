@@ -119,6 +119,7 @@ let voiceActive = false;
 let voicePaused = false;
 let activeSpeakBtn = null;
 let voicePopupEl = null;
+let topSpeakPillEl = null;
 let liveModalEl = null;
 
 let liveSessionActive = false;
@@ -220,7 +221,7 @@ async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
       }catch(netErr){
         if(netErr && netErr.name === "AbortError") throw new Error("Stopped");
         lastErr = "Network fail: " + (netErr && netErr.message ? netErr.message : netErr);
-        await sleep(350 * attempt);
+        await sleep(250 * attempt);
         continue;
       }
 
@@ -232,7 +233,7 @@ async function geminiStreamCall(systemPrompt, contents, onChunk, signal){
         lastErr = "API Error: " + em;
 
         if(r.status === 503 || r.status === 429 || /high demand|overloaded|unavailable/i.test(em)){
-          await sleep(500 * attempt);
+          await sleep(400 * attempt);
           continue;
         }
         if(r.status === 404 || /not found|no longer available/i.test(em)){
@@ -300,7 +301,7 @@ async function geminiCall(systemPrompt, contents){
   return await geminiStreamCall(systemPrompt, contents, null, null);
 }
 
-/* ================= VOICE POP-UP & STREAMING CHUNK ENGINE ================= */
+/* ================= VOICE POP-UP & INSTANT CHUNK ENGINE ================= */
 function cleanSpeechText(raw){
   return String(raw || "")
     .replace(/```[\s\S]*?```/g, " ")
@@ -316,6 +317,40 @@ function splitIntoChunks(text){
   return parts.map(function(s){ return s.trim(); }).filter(Boolean);
 }
 
+function syncTopSpeakPill(){
+  if(!topSpeakPillEl) return;
+  const isPlaying = voiceActive && !voicePaused;
+  topSpeakPillEl.classList.toggle("is-playing", isPlaying);
+  topSpeakPillEl.setAttribute("aria-label", isPlaying ? "Pause reading" : "Read reply aloud");
+  const iconEl = topSpeakPillEl.querySelector(".top-play-glyph");
+  if(iconEl){
+    iconEl.textContent = isPlaying ? "❚❚" : "▷";
+  }
+}
+
+function ensureTopSpeakPill(){
+  if(topSpeakPillEl) return topSpeakPillEl;
+  const btn = document.createElement("button");
+  btn.id = "ramaiTopSpeakPill";
+  btn.type = "button";
+  btn.className = "top-speak-pill";
+  btn.title = "Suno / Roko";
+  btn.innerHTML = '<span class="top-play-glyph">▷</span>';
+  btn.addEventListener("click", function(e){
+    e.stopPropagation();
+    if(voiceActive && !voicePaused){
+      pauseVoiceAtCurrent();
+      return;
+    }
+    const targetText = getLastAiText() || "Main hoon RAM-AI, suniye!";
+    enableVoiceReading(targetText, null, null);
+  });
+  document.body.appendChild(btn);
+  topSpeakPillEl = btn;
+  syncTopSpeakPill();
+  return btn;
+}
+
 function syncVoiceButtons(){
   document.querySelectorAll(".msg-speak-btn").forEach(function(b){
     b.classList.remove("speaking");
@@ -326,6 +361,7 @@ function syncVoiceButtons(){
     activeSpeakBtn.textContent = voicePaused ? "⏸" : "🔊";
   }
   updateVoicePopupState();
+  syncTopSpeakPill();
 }
 
 function stopVoiceCompletely(){
@@ -362,7 +398,7 @@ function speakNextChunk(){
   }
   if(voiceChunkIdx >= voiceChunks.length){
     if(!liveStreamDone){
-      setTimeout(speakNextChunk, 80);
+      setTimeout(speakNextChunk, 40);
       return;
     }
     const cb = liveOnFinishSpeakCallback;
@@ -375,7 +411,7 @@ function speakNextChunk(){
   u.lang = getSpeechLanguage();
   const chosenVoice = getSelectedSpeechVoice();
   if(chosenVoice) u.voice = chosenVoice;
-  u.rate = 1.06;
+  u.rate = 1.08;
   u.onend = function(){
     if(!voiceActive || voicePaused) return;
     voiceChunkIdx += 1;
@@ -418,7 +454,7 @@ function enableVoiceReading(text, btn, onDone){
   voiceActive = true;
   voicePaused = false;
   syncVoiceButtons();
-  speakNextChunk();
+  setTimeout(speakNextChunk, 0);
 }
 
 function ensureVoicePopup(){
@@ -467,8 +503,8 @@ function ensureVoicePopup(){
     const textFn = pop._getTextFn;
     const btnRef = pop._anchorBtn;
     const txt = typeof textFn === "function" ? textFn() : "";
-    enableVoiceReading(txt, btnRef, null);
     hideVoicePopup();
+    enableVoiceReading(txt, btnRef, null);
   });
 
   disableBtn.addEventListener("click", function(e){
@@ -661,7 +697,7 @@ function startLiveMicTurn(){
           if(latestInterim && liveSessionActive && !liveSending){
             commitSpoken(latestInterim);
           }
-        }, 650);
+        }, 420);
       }
     };
 
@@ -677,7 +713,7 @@ function startLiveMicTurn(){
       if(!voiceActive && !liveSending){
         setTimeout(function(){
           if(liveSessionActive && !voiceActive && !liveSending) startLiveMicTurn();
-        }, 150);
+        }, 80);
       }
     };
 
@@ -692,7 +728,7 @@ function startLiveMicTurn(){
       if(liveSessionActive && !voiceActive && !liveSending){
         setTimeout(function(){
           if(liveSessionActive && !voiceActive && !liveSending) startLiveMicTurn();
-        }, 120);
+        }, 80);
       }
     };
 
@@ -732,7 +768,6 @@ async function sendLiveDostMessage(text, attachment){
   if(liveModalEl) renderLiveMessagesBox(liveModalEl.querySelector(".live-dost-msgs"));
   setLiveStatus("Thinking...", true);
 
-  /* Live mode: stream sentences directly to voice engine for zero-delay speech */
   let queuedSentenceCount = 0;
   let startedSpeaking = false;
   liveStreamDone = false;
@@ -762,22 +797,23 @@ async function sendLiveDostMessage(text, attachment){
       startedSpeaking = true;
       voiceActive = true;
       voicePaused = false;
+      syncTopSpeakPill();
       setLiveStatus("🔊 Dost bol raha hai...", false);
-      speakNextChunk();
+      setTimeout(speakNextChunk, 0);
     }
   }
 
   try{
-    const contents = c.messages.slice(-10).map(function(m){
+    const contents = c.messages.slice(-8).map(function(m){
       return { role: (m.role === "model" ? "model" : "user"), parts: m.parts };
     });
     const liveSys =
       PERSONA +
-      "\n\nLIVE VOICE MODE: Jawab chhota, natural, aur seedha 1-3 lines me do taaki turant bola ja sake." +
+      "\n\nLIVE VOICE MODE: Jawab chhota, natural, aur seedha 1-2 lines me do taaki turant bola ja sake." +
       "\nLANGUAGE PREFERENCE: " + getLanguageInstruction();
 
-    const reply = await geminiStreamCall(liveSys, contents, function(delta, fullText){
-      pumpLiveStreamSpeech(fullText, false);
+    const reply = await geminiStreamCall(liveSys, contents, function(delta, full){
+      pumpLiveStreamSpeech(full, false);
     }, null);
 
     c.messages.push({ role: "model", parts: [{ text: reply }] });
@@ -806,7 +842,7 @@ async function sendLiveDostMessage(text, attachment){
     if(liveSessionActive){
       setTimeout(function(){
         if(liveSessionActive && !voiceActive && !liveSending) startLiveMicTurn();
-      }, 350);
+      }, 200);
     }
   }
 }
@@ -1095,41 +1131,95 @@ function openLiveDostModal(autoStartLive){
   }
 }
 
+/* Screenshot-style mic button + blue live waveform button + top play pill */
 function hideGiantMicAndMountComposerLiveBtn(){
   if(ui.assistantToggle){
     ui.assistantToggle.style.display = "none";
   }
-  if(gbi("ramaiLiveWaveBtn")) return;
+  ensureTopSpeakPill();
+
   if(!ui.userInput || !ui.userInput.parentElement) return;
 
-  const waveBtn = document.createElement("button");
-  waveBtn.id = "ramaiLiveWaveBtn";
-  waveBtn.type = "button";
-  waveBtn.setAttribute("aria-label", "Live Dost Assistant");
-  waveBtn.title = "RAM-AI Live";
-  waveBtn.innerHTML = '<span style="display:inline-flex;align-items:center;gap:2px;height:14px;"><i style="display:block;width:2.5px;height:6px;background:currentColor;border-radius:2px;"></i><i style="display:block;width:2.5px;height:12px;background:currentColor;border-radius:2px;"></i><i style="display:block;width:2.5px;height:8px;background:currentColor;border-radius:2px;"></i></span>';
-  waveBtn.style.display = "inline-flex";
-  waveBtn.style.alignItems = "center";
-  waveBtn.style.justifyContent = "center";
-  waveBtn.style.width = "34px";
-  waveBtn.style.height = "34px";
-  waveBtn.style.marginLeft = "6px";
-  waveBtn.style.borderRadius = "50%";
-  waveBtn.style.border = "1px solid rgba(255,255,255,0.16)";
-  waveBtn.style.background = "rgba(255,255,255,0.08)";
-  waveBtn.style.color = "#e5e7eb";
-  waveBtn.style.cursor = "pointer";
-  waveBtn.style.flexShrink = "0";
+  if(!gbi("ramaiQuickMicBtn")){
+    const micBtn = document.createElement("button");
+    micBtn.id = "ramaiQuickMicBtn";
+    micBtn.type = "button";
+    micBtn.className = "composer-mic-btn";
+    micBtn.setAttribute("aria-label", "Voice mic and instant speak");
+    micBtn.title = "Mic on karo / Turant suno";
+    micBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>';
 
-  waveBtn.addEventListener("click", function(e){
-    e.stopPropagation();
-    openLiveDostModal(true);
-  });
+    micBtn.addEventListener("click", function(e){
+      e.stopPropagation();
+      const lastReply = getLastAiText();
+      const inputHasText = !!(ui.userInput && ui.userInput.value.trim());
 
-  if(ui.sendBtn && ui.sendBtn.parentElement === ui.userInput.parentElement){
-    ui.userInput.parentElement.insertBefore(waveBtn, ui.sendBtn);
-  } else {
-    ui.userInput.parentElement.appendChild(waveBtn);
+      /* Agar koi reply maujood hai aur user type nahi kar raha, to mic enable karte hi turant bolkar sunaye */
+      if(lastReply && !inputHasText){
+        if(voiceActive && !voicePaused){
+          pauseVoiceAtCurrent();
+        } else {
+          enableVoiceReading(lastReply, null, null);
+        }
+        return;
+      }
+
+      /* Warna mic speech-to-text turant start kare */
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if(!SR){
+        openLiveDostModal(true);
+        return;
+      }
+      try{
+        micBtn.classList.add("is-listening");
+        const rec = new SR();
+        rec.lang = getSpeechLanguage();
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        rec.onresult = function(ev){
+          micBtn.classList.remove("is-listening");
+          const spoken = (ev && ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || "";
+          if(spoken.trim() && ui.userInput){
+            ui.userInput.value = (ui.userInput.value ? ui.userInput.value + " " : "") + spoken.trim();
+            ui.userInput.dispatchEvent(new Event("input"));
+            ui.userInput.focus();
+          }
+        };
+        rec.onerror = function(){ micBtn.classList.remove("is-listening"); };
+        rec.onend = function(){ micBtn.classList.remove("is-listening"); };
+        rec.start();
+      }catch(err){
+        micBtn.classList.remove("is-listening");
+        openLiveDostModal(true);
+      }
+    });
+
+    if(ui.sendBtn && ui.sendBtn.parentElement === ui.userInput.parentElement){
+      ui.userInput.parentElement.insertBefore(micBtn, ui.sendBtn);
+    } else {
+      ui.userInput.parentElement.appendChild(micBtn);
+    }
+  }
+
+  if(!gbi("ramaiLiveWaveBtn")){
+    const waveBtn = document.createElement("button");
+    waveBtn.id = "ramaiLiveWaveBtn";
+    waveBtn.type = "button";
+    waveBtn.className = "composer-live-wave-btn";
+    waveBtn.setAttribute("aria-label", "Live Dost Assistant");
+    waveBtn.title = "RAM-AI Live";
+    waveBtn.innerHTML = '<span class="live-wave-bars"><i></i><i></i><i></i></span>';
+
+    waveBtn.addEventListener("click", function(e){
+      e.stopPropagation();
+      openLiveDostModal(true);
+    });
+
+    if(ui.sendBtn && ui.sendBtn.parentElement === ui.userInput.parentElement){
+      ui.userInput.parentElement.insertBefore(waveBtn, ui.sendBtn);
+    } else {
+      ui.userInput.parentElement.appendChild(waveBtn);
+    }
   }
 }
 
@@ -2133,7 +2223,7 @@ function bindEvents(){
     ui.aiKeyboard.addEventListener("click", handleKbChipFill);
   }
 
-  /* --- Hide giant mic & mount instant Live Dost waveform button --- */
+  /* --- Mount mic + blue live waveform button + top play pop-up --- */
   hideGiantMicAndMountComposerLiveBtn();
 
   /* --- Tool modal --- */
@@ -2259,4 +2349,4 @@ if(document.readyState === "loading"){
   initApp();
 }
 
-console.log("[RAM-AI] Loaded ✔ (Fast Stream + RGB Thinking + AI Keyboard + ToolBox + LIB Crack AI)");
+console.log("[RAM-AI] Loaded ✔ (Instant Voice + Screenshot Mic/Pop-up + Fast Stream + RGB Thinking)");
