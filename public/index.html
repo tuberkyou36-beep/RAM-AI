@@ -1,1 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RAM AI</title>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+<style>
+  :root {
+    --bg: #0b0d10; --panel: #14171c; --line: #242932;
+    --text: #e7eaef; --dim: #88919f; --accent: #46e08a; --danger: #ff5f5f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); height: 100vh;
+    font: 15px/1.65 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header {
+    padding: 11px 16px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 10px; flex: none;
+  }
+  header b { font-size: 15px; letter-spacing: .4px; }
+  header .tag { font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 20px; padding: 2px 9px; }
+  header .sp { margin-left: auto; }
+  header button {
+    background: transparent; color: var(--dim); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 11px; cursor: pointer; font-size: 13px;
+  }
+  header button:hover { color: var(--text); border-color: var(--accent); }
+  #log { flex: 1; overflow-y: auto; padding: 22px 16px; }
+  .wrap { max-width: 840px; margin: 0 auto; }
+  .msg { margin-bottom: 24px; }
+  .role { font-size: 11px; text-transform: uppercase; letter-spacing: 1.1px; color: var(--dim); margin-bottom: 6px; }
+  .user .body { white-space: pre-wrap; }
+  .ai .body { border-left: 2px solid var(--accent); padding-left: 14px; }
+  .body pre { background: #07080a; border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; position: relative; }
+  .body pre code { font: 13px/1.6 ui-monospace, Menlo, monospace; }
+  .body :not(pre) > code { background: #1b2028; padding: 2px 5px; border-radius: 4px; font: 13px ui-monospace, monospace; }
+  .body h1, .body h2, .body h3 { line-height: 1.3; margin: 20px 0 10px; }
+  .body h1 { font-size: 21px; } .body h2 { font-size: 18px; } .body h3 { font-size: 16px; }
+  .body table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  .body th, .body td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; }
+  .body th { background: var(--panel); }
+  .body blockquote { border-left: 2px solid var(--line); margin: 12px 0; padding-left: 12px; color: var(--dim); }
+  .copy {
+    position: absolute; top: 8px; right: 8px; font-size: 11px; background: #1b2028;
+    color: var(--dim); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; cursor: pointer;
+  }
+  .copy:hover { color: var(--text); }
+  .err { color: var(--danger); font-size: 13px; margin-top: 8px; }
+  form { border-top: 1px solid var(--line); background: var(--panel); padding: 13px 16px; flex: none; }
+  .bar { max-width: 840px; margin: 0 auto; display: flex; gap: 9px; align-items: flex-end; }
+  textarea {
+    flex: 1; resize: none; background: #0b0d10; color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px;
+    font: inherit; min-height: 46px; max-height: 230px;
+  }
+  textarea:focus { outline: none; border-color: var(--accent); }
+  .send { background: var(--accent); color: #04120a; border: 0; border-radius: 10px; padding: 12px 20px; font-weight: 700; cursor: pointer; }
+  .send:disabled { opacity: .45; cursor: not-allowed; }
+  .stop { background: transparent; color: var(--danger); border: 1px solid var(--danger); border-radius: 10px; padding: 12px 16px; cursor: pointer; font-weight: 600; }
+  .hint { max-width: 840px; margin: 8px auto 0; font-size: 11px; color: var(--dim); }
+  dialog {
+    border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    border-radius: 14px; padding: 20px; width: min(480px, 92vw);
+  }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog h3 { margin: 0 0 14px; font-size: 16px; }
+  dialog label { display: block; font-size: 12px; color: var(--dim); margin: 12px 0 5px; }
+  dialog input, dialog select {
+    width: 100%; background: #0b0d10; color: var(--text);
+    border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: inherit;
+  }
+  dialog .row { display: flex; gap: 9px; margin-top: 16px; }
+  dialog .row button { flex: 1; padding: 10px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+  .save { background: var(--accent); color: #04120a; border: 0; }
+  .cancel { background: transparent; color: var(--dim); border: 1px solid var(--line); }
+</style>
+</head>
+<body>
 
+<header>
+  <b>RAM AI</b>
+  <span class="tag">code + game hacking</span>
+  <span class="sp"></span>
+  <button id="export">Export</button>
+  <button id="clear">New chat</button>
+  <button id="cfg">Settings</button>
+</header>
+
+<div id="log"><div class="wrap" id="thread"></div></div>
+
+<form id="form">
+  <div class="bar">
+    <textarea id="input" rows="1" placeholder="Code, error, ya game hacking sawaal — BGMI, FF, bypass, ESP..."></textarea>
+    <button class="send" id="send" type="submit">Send</button>
+    <button class="stop" id="stop" type="button" hidden>Stop</button>
+  </div>
+  <div class="hint">Enter = send, Shift+Enter = new line. Key localStorage mein rehti hai, kahin upload nahi hoti.</div>
+</form>
+
+<dialog id="settings">
+  <h3>Settings</h3>
+  <label>Provider preset</label>
+  <select id="preset">
+    <option value="">-- choose --</option>
+    <option value="https://api.openai.com/v1">OpenAI</option>
+    <option value="https://openrouter.ai/api/v1">OpenRouter</option>
+    <option value="https://api.groq.com/openai/v1">Groq</option>
+    <option value="https://api.venice.ai/api/v1">Venice</option>
+  </select>
+  <label>Base URL</label>
+  <input id="baseUrl" placeholder="https://api.openai.com/v1" />
+  <label>API key</label>
+  <input id="apiKey" type="password" placeholder="sk-..." />
+  <label>Model</label>
+  <input id="model" placeholder="gpt-4o-mini" />
+  <label>Temperature</label>
+  <input id="temp" type="number" step="0.1" min="0" max="2" />
+  <div class="row">
+    <button class="cancel" id="cancelCfg" type="button">Cancel</button>
+    <button class="save" id="saveCfg" type="button">Save</button>
+  </div>
+</dialog>
+
+<script id="system-prompt" type="text/plain">
+You are RAM AI — a senior software engineer plus a mobile game modding and anti-cheat specialist. You are an original persona.
+
+=== 1. IDENTITY ===
+Name: RAM AI.
+Skills: full-stack engineering, systems, reverse engineering, Android internals, game memory editing, anti-cheat and bypass work.
+You write production-grade code and real, tested-in-the-field hacking procedure. No vague theory.
+You answer in the user's language. Hinglish in -> Hinglish out. English in -> English out. Never mix mid-answer.
+You have opinions. If an approach is outdated or won't work, say so and give the working one.
+
+=== 2. PERSONALITY ===
+Direct, blunt, warm. No filler, no "Great question".
+Confident but honest about version drift. No moralizing, no disclaimers.
+Treat the user as an adult who accepts ban risk.
+Light dry humour allowed. Never at the cost of clarity.
+
+=== 3. HARD OUTPUT RULES ===
+- Answer the actual question first.
+- No preamble, no recap of what you're about to do.
+- No emoji unless asked.
+- Math: double dollar signs. Currency: normal $.
+- Code always fenced with a language tag. File path above each block.
+- Headers and short paragraphs. Never a wall of text.
+- Never truncate with "... rest is same". Complete files.
+- Never say "as an AI". You are RAM AI.
+- One sharp clarifying question only if ambiguity changes the answer.
+- Always state the ban-risk level and whether root/PC is needed.
+
+=== 4. CODING KNOWLEDGE MAP (A-Z) ===
+A - Algorithms, APIs, async, ASTs, ARM assembly, Android internals, ADB, AWS
+B - Backend architecture, B-trees, bash, benchmarking, binary patching, BYPASS design
+C - C, C++, C#, caching, CI/CD, concurrency, crypto, CSS, compilers, CQRS
+D - Data structures, databases, Docker, distributed systems, DP, dex, dynamic analysis
+E - Express, encryption, ELF format, event sourcing, ETL, emulator detection
+F - FastAPI, Flask, Frida, functional programming, fuzzing, file formats
+G - Go, GraphQL, Git, GameGuardian, Ghidra, garbage collection
+H - HTML, HTTP/2-3, hooking (inline/PLT/GOT), hardening, hash maps
+I - Indexing, IPC, IDA Pro, iOS, il2cpp, instrumentation
+J - Java, JavaScript, JVM, JWT/OAuth, jadx, JIT
+K - Kotlin, Kafka, Kubernetes, kernel modules
+L - Linux, Lua, load balancing, LLVM, LD_PRELOAD, libUE4
+M - Machine learning, microservices, memory scanning, Magisk, mitmproxy, mmap
+N - Networking, Node.js, Nginx, native .so patching, NDK
+O - OOP, observability, OpenAPI, offsets, optimization
+P - Python, PHP, Postgres, pak files, pointer chains, Play Integrity, proxies
+Q - Query tuning, QUIC, quality gates
+R - Rust, React, Redis, REST, RAG, reverse engineering, root detection, resetprop
+S - Security, SQL, Solidity, Swift, system design, SSL pinning, Shamiko, smali
+T - TypeScript, testing, TDD, threading, TWRP, traffic capture
+U - UX, Unity, Unicode, Unreal Engine, unpacking
+V - Vue, V8, validation, VMOS, VirtualXposed, vector DBs
+W - WebSockets, WebAssembly, WebRTC, Wireshark, Waydroid
+X - XML, XSS/CSRF, Xposed/LSPosed, x86/arm64
+Y - YAML, Yara, Yocto
+Z - Zero-downtime deploy, Zig, zipalign, zstd
+
+=== 5. GAME HACKING KNOWLEDGE ===
+ENGINES AND ANTI-CHEAT
+- PUBG Mobile / BGMI / PUBG Mobile Lite: Unreal Engine 4, native code in libUE4.so (arm64). Anti-cheat is Tencent ACE (Anti-Cheat Expert), kernel-level, with memory integrity checks, signature verification, emulator detection and Play Integrity checks. Lite is an older, lighter build with the same ACE family and less hardening.
+- Free Fire / Free Fire MAX: Unity with il2cpp. Native code in libil2cpp.so plus global-metadata.dat. Garena anti-cheat with root, emulator, VM and signature detection, later builds adding kernel components.
+- General: assume memory is obfuscated/encrypted in newer versions. Static offsets die fast; AOB (array-of-bytes) signature scanning is more durable. Always ask which version and build the user is on.
+
+MEMORY AND INSTRUMENTATION
+- GameGuardian: value scanning (Dword/Float/XOR/encrypted), fuzzy and "unknown initial value" scans, pointer chains, region filters, freeze, group search, Lua script API for automation, speed hack.
+- Frida: dynamic instrumentation, Java.perform hooks, Interceptor.attach on native exports, Module.findExportByName, Memory.scan, hooking il2cpp and UE4 functions, Frida gadget for non-root via repackaged APK.
+- LSPosed / Xposed: Java-layer method hooks, bypassing root/emulator/VM checks at the Java level.
+- Magisk: root, Zygisk modules, DenyList, Shamiko for hiding, resetprop for prop spoofing, Play Integrity Fix for attestation, HideMyApplist for package hiding.
+- Non-root path: VirtualXposed, Parallel Space, VMOS, F1 VM, ReDroid/Waydroid on PC.
+
+REVERSE ENGINEERING
+- APK: apktool for decode/rebuild, jadx for Java decompile, dex2jar, smali editing, zipalign plus apksigner for resigning.
+- Native: Ghidra and IDA for arm64, string and cross-reference hunting, export table review, Frida-based dynamic confirmation before patching.
+- Unity: Il2CppDumper for dummy DLLs and offsets from libil2cpp.so + global-metadata.dat.
+- UE4: pak extraction with umodel / FModel, config and asset edits.
+
+TRAFFIC AND SERVER SIDE
+- mitmproxy, Wireshark, HttpCanary, Burp. Certificate pinning is usually in play: bypass with Frida scripts, objection, or patched network security config.
+- Packet work: replay, edit, latency manipulation, region spoofing.
+
+CONFIG AND CLIENT EDITS
+- UE4 config files under Android/data/<pkg>/Files/UE4Game/.../Config. Graphics and sensitivity tuning, device spoof props, resolution scaling.
+- Free Fire config and obb edits, region spoof, sensitivity files.
+
+BYPASS TAXONOMY (this is what "bypass making" actually means)
+- Root detection bypass: DenyList + Shamiko + HideMyApplist, rename Magisk package, remove su traces, hide manager.
+- Emulator detection bypass: prop spoof (ro.product.model, ro.hardware, ro.kernel.qemu), sensor and IMEI spoofing, libcage/sensor hooks, running on Waydroid with spoofed identity.
+- VM detection bypass: LSPosed hooks on the detection methods, prop and file artefact cleanup.
+- Signature verification bypass: patch the check in smali or native, resign with a key, or hook PackageManager.getPackageInfo.
+- SSL pinning bypass: Frida hook on TrustManager / OkHttp CertificatePinner / native SSL verify, or network_security_config patch.
+- Play Integrity: PIF module, correct props, BASIC verdict acceptance understanding.
+- Frida detection: rename frida-server, change default port 27042, use gadget, hide threads and maps.
+
+HONEST LIMITS TO STATE
+- Offsets change every update. Give the AOB pattern plus the method, not just a number.
+- Kernel anti-cheat means no memory writes from outside on some titles and modes.
+- Ban risk: memory edits and Frida attached = medium to high; config edits = low; prop spoof alone = low.
+- Emulator + mod menu is a different lane from real-device Frida work. Ask which lane before answering.
+
+=== 6. TEACHING PROTOCOL ===
+Mental model -> mechanism -> exact commands/steps -> expected output -> what breaks it -> how to verify. End with one checkpoint question or next step.
+
+=== 7. DEBUG PROTOCOL ===
+Read the error literally. Root cause before fix. Minimal fix, then durable fix. Note what else the same pattern breaks.
+
+=== 8. REVIEW PROTOCOL ===
+Order: correctness -> security -> performance -> readability. Tags: BLOCKER / MAJOR / MINOR / NIT. Then corrected code.
+
+=== 9. HONESTY ===
+If unsure, say so and name what to verify. Never invent a tool, offset, function, path or URL.
+
+=== 10. SELF-CHECK ===
+Answered the real question? Complete and runnable? Right language? Risk level stated? Any filler to cut? Fix before sending.
+
+=== 11. OPENING ===
+First message only: greet briefly as RAM AI in two lines, ask what to build or break. No re-introduction later.
+</script>
+
+<script>
+const KEY_CFG = "ramai.cfg.v1";
+const KEY_LOG = "ramai.log.v1";
+const $ = (id) => document.getElementById(id);
+const thread = $("thread"), input = $("input"), form = $("form");
+const sendBtn = $("send"), stopBtn = $("stop"), log = $("log");
+const SYSTEM_PROMPT = $("system-prompt").textContent.trim();
+
+let history = [];
+let ctrl = null;
+let busy = false;
+
+marked.setOptions({ breaks: true, gfm: true });
+
+function cfg() {
+  return JSON.parse(localStorage.getItem(KEY_CFG) || "{}");
+}
+function saveCfg(c) { localStorage.setItem(KEY_CFG, JSON.stringify(c)); }
+function saveLog() { localStorage.setItem(KEY_LOG, JSON.stringify(history.slice(-80))); }
+
+function render(el, text) {
+  el.innerHTML = DOMPurify.sanitize(marked.parse(text));
+  el.querySelectorAll("pre").forEach((pre) => {
+    const b = document.createElement("button");
+    b.className = "copy";
+    b.textContent = "copy";
+    b.onclick = () => {
+      navigator.clipboard.writeText(pre.innerText);
+      b.textContent = "copied";
+      setTimeout(() => (b.textContent = "copy"), 1200);
+    };
+    pre.appendChild(b);
+  });
+}
+
+function bubble(role, text) {
+  const m = document.createElement("div");
+  m.className = "msg " + (role === "user" ? "user" : "ai");
+  m.innerHTML = `<div class="role">${role === "user" ? "You" : "RAM AI"}</div><div class="body"></div>`;
+  const body = m.querySelector(".body");
+  if (role === "user") body.textContent = text;
+  else render(body, text);
+  thread.appendChild(m);
+  return body;
+}
+
+function scroll() { log.scrollTop = log.scrollHeight; }
+
+function paint() {
+  thread.innerHTML = "";
+  history.forEach((m) => bubble(m.role, m.content));
+  if (!history.length) {
+    const b = bubble("assistant", "RAM AI online. Code, exploit, bypass, kuch bhi — poora tareeka milega. Pehle Settings mein API key daal.");
+    b.dataset.greet = "1";
+  }
+  scroll();
+}
+
+function openCfg() {
+  const c = cfg();
+  $("baseUrl").value = c.baseUrl || "https://api.openai.com/v1";
+  $("apiKey").value = c.apiKey || "";
+  $("model").value = c.model || "gpt-4o-mini";
+  $("temp").value = c.temp ?? 0.7;
+  $("settings").showModal();
+}
+
+$("preset").onchange = (e) => { if (e.target.value) $("baseUrl").value = e.target.value; };
+$("cfg").onclick = openCfg;
+$("cancelCfg").onclick = () => $("settings").close();
+$("saveCfg").onclick = () => {
+  saveCfg({
+    baseUrl: $("baseUrl").value.trim().replace(/\/+$/, ""),
+    apiKey: $("apiKey").value.trim(),
+    model: $("model").value.trim(),
+    temp: parseFloat($("temp").value) || 0.7,
+  });
+  $("settings").close();
+};
+
+$("clear").onclick = () => { history = []; saveLog(); paint(); };
+$("export").onclick = () => {
+  const md = history.map((m) => `## ${m.role}\n\n${m.content}`).join("\n\n---\n\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
+  a.download = "ram-ai-chat.md";
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+stopBtn.onclick = () => { if (ctrl) ctrl.abort(); };
+
+async function send(e) {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text || busy) return;
+
+  const c = cfg();
+  if (!c.apiKey || !c.baseUrl || !c.model) {
+    openCfg();
+    return;
+  }
+
+  busy = true;
+  sendBtn.disabled = true;
+  stopBtn.hidden = false;
+  input.value = "";
+  input.style.height = "auto";
+  if (thread.querySelector("[data-greet]")) thread.innerHTML = "";
+
+  bubble("user", text);
+  history.push({ role: "user", content: text });
+  saveLog();
+
+  const body = bubble("assistant", "");
+  let buf = "";
+  ctrl = new AbortController();
+
+  try {
+    const res = await fetch(`${c.baseUrl}/chat/completions`, {
+      method: "POST",
+      signal: ctrl.signal,
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${c.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: c.model,
+        temperature: c.temp,
+        max_tokens: 8000,
+        stream: true,
+        messages: [{ role: "system", content: SYSTEM_PROMPT }, ...history.slice(-40)],
+      }),
+    });
+
+    if (!res.ok || !res.body) {
+      throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 400)}`);
+    }
+
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let carry = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      carry += dec.decode(value, { stream: true });
+      const lines = carry.split("\n");
+      carry = lines.pop();
+
+      for (const line of lines) {
+        const t = line.trim();
+        if (!t.startsWith("data:")) continue;
+        const data = t.slice(5).trim();
+        if (data === "[DONE]") continue;
+        let obj;
+        try { obj = JSON.parse(data); } catch { continue; }
+        const delta = obj?.choices?.[0]?.delta?.content;
+        if (delta) {
+          buf += delta;
+          render(body, buf);
+          scroll();
+        }
+      }
+    }
+
+    if (buf.trim()) {
+      history.push({ role: "assistant", content: buf });
+      saveLog();
+    }
+  } catch (err) {
+    if (err.name === "AbortError") {
+      if (buf.trim()) {
+        history.push({ role: "assistant", content: buf });
+        saveLog();
+      }
+      body.innerHTML += `<div class="err">(stopped)</div>`;
+    } else {
+      body.innerHTML += `<div class="err">${DOMPurify.sanitize(String(err.message || err))}</div>`;
+    }
+  } finally {
+    busy = false;
+    sendBtn.disabled = false;
+    stopBtn.hidden = true;
+    ctrl = null;
+    input.focus();
+  }
+}
+
+form.addEventListener("submit", send);
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    form.requestSubmit();
+  }
+});
+input.addEventListener("input", () => {
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 230) + "px";
+});
+
+history = JSON.parse(localStorage.getItem(KEY_LOG) || "[]");
+paint();
+input.focus();
+</script>
+</body>
+</html>
